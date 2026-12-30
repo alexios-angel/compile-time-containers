@@ -666,7 +666,11 @@ struct words {
   static constexpr char letter(random &r) {
     return static_cast<char>('a' + r.below(3));
   }
-  constexpr operator std::string_view() const { return {text, size}; }
+  template <class View> constexpr operator View() const { return {text, size}; }
+};
+// The view that a string takes as an argument.
+template <class C> struct view_of {
+  using type = std::string_view;
 };
 
 template <class C>
@@ -674,7 +678,7 @@ constexpr void string_change(unsigned what, C &a, C &b, random &r, digest &d) {
   const unsigned size = static_cast<unsigned>(a.size()), i = r.below(size + 1),
                  count = r.below(6);
   const words word(r);
-  const std::string_view view = word;
+  const typename view_of<C>::type view = word;
   const char letter = words::letter(r);
   const unsigned room = capacity - size, gone = least(count, size - i);
   switch (what) {
@@ -823,7 +827,7 @@ constexpr void string_question(unsigned what, const C &a, const C &b, random &r,
   const unsigned size = static_cast<unsigned>(a.size()), i = r.below(size + 1),
                  count = r.below(6), from = r.below(size + 3);
   const words word(r);
-  const std::string_view view = word;
+  const typename view_of<C>::type view = word;
   const char letter = words::letter(r);
   switch (what) {
   case 0:
@@ -870,7 +874,7 @@ constexpr void string_question(unsigned what, const C &a, const C &b, random &r,
     d.contents(a.substr(i, count));
     break;
   case 13: {
-    std::string_view seen = a;
+    typename view_of<C>::type seen = a;
     d.add(seen.size() + static_cast<u64>(a.c_str()[size] == '\0') + a.length());
     break;
   }

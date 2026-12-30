@@ -64,6 +64,13 @@ CHECK(AFTER(erase(s, 'l')) == "heo" &&
       AFTER(erase_if(s, [](char c) { return c > 'h'; })) == "he");
 CHECK(AFTER(char out[3]{}; s.copy(out, 2, 1); s = out) == "el");
 
+// Functions that take a view take a string, too.
+constexpr ctc::size_t letters_of(ctc::string_view text) { return text.size(); }
+constexpr ctc::size_t letters_of_std(std::string_view text) {
+  return text.size();
+}
+CHECK(letters_of(S("hello")) == 5 && letters_of_std(S("hello")) == 5 &&
+      letters_of("hello") == 5 && ctc::string_view(S("hello")) == "hello");
 // A view of nothing may be a null pointer, and nothing is read from there.
 CHECK(AFTER(s.append(ctc::string_view())) == "hello" &&
       AFTER(s.insert(1, ctc::string_view())) == "hello" &&
