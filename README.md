@@ -1,164 +1,603 @@
-# ctc — compile-time containers
+<h1 align="center">
+  <img src=".github/banner.svg" width="100%" alt="ctc: containers for C++, loaded while your program compiles">
+</h1>
 
-Header-only C++20 library of fixed-capacity `constexpr` containers — **every
-container in the C++20 standard library**, plus string and pair — that stay
-[**structural
-types**](https://en.cppreference.com/w/cpp/language/template_parameters), so a
-value you build at compile time can be a non-type template parameter, persist
-to runtime in static storage, or both:
+**`vector`, `map`, `string` and the rest of the family. The compiler fills them, and your program starts with them full.**
 
-```cpp
-#include <ctc.hpp>
+[![CI](https://github.com/alexios-angel/compile-time-containers/actions/workflows/ci.yml/badge.svg)](https://github.com/alexios-angel/compile-time-containers/actions/workflows/ci.yml)
+[![C++17 and later](https://img.shields.io/badge/C%2B%2B-17%20and%20later-blue)](#compilers)
+[![Header only](https://img.shields.io/badge/header-only-blue)](#start-in-a-minute)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-constexpr auto greeting = [] {
-    ctc::string<32> s;
-    s.append("Hello, ");
-    s.append("World");
-    s.push_back('!');
-    return s;
+```c++
+#include "ctc.hpp"
+#include <iostream>
+
+// The compiler runs this. Your program never does.
+constexpr auto primes = [] {
+  ctc::vector<int, 10> found; // with room for 10 numbers
+  for (int n = 2; !found.full(); ++n) {
+    bool is_prime = true;
+    for (int p : found) {
+      is_prime = is_prime && n % p != 0;
+    }
+    if (is_prime) {
+      found.push_back(n);
+    }
+  }
+  return found;
 }();
-static_assert(greeting == "Hello, World!");
-static_assert(greeting.starts_with("Hello") && greeting.find("World") == 7);
 
-template <auto V> struct takes_a_container { };       // containers as NTTPs
-using t = takes_a_container<ctc::vector<int, 4>{1, 2, 3}>;
+static_assert(primes.back() == 29); // it is all known before anything runs
+
+int main() {
+  for (int p : primes) {
+    std::cout << p << " ";
+  }
+}
 ```
 
-`ctc` is the shared containers layer of a family of compile-time libraries —
-[compile-time-lark](https://github.com/alexios-angel/compile-time-lark),
-[compile-time-json](https://github.com/alexios-angel/compile-time-json)
-(and [json5](https://github.com/alexios-angel/compile-time-json5) /
-[yaml](https://github.com/alexios-angel/compile-time-yaml) /
-[xml](https://github.com/alexios-angel/compile-time-xml)) and
-[notre](https://github.com/alexios-angel/notre) — which today each hand-roll
-these data structures.
+```text
+2 3 5 7 11 13 17 19 23 29
+```
 
-## The types
+The ten numbers are in the finished program as if you had typed them by hand.
 
-Everything lives in `include/ctc/`, umbrella header `<ctc.hpp>`, namespace
-`ctc`. The capacity is a template parameter; the size is a runtime (or
-constexpr) value. All operations are `constexpr`; the library is
-exception-free and warning-clean under `-pedantic -Wall -Wextra -Werror
--Wconversion`.
+`std::vector` can't do this. Since C++20 it works while compiling, but it has to give all of its memory back before the
+compiler is done, so nothing of it is left when your program starts. A container of ctc keeps its elements inside
+itself. It has nothing to give back, and so it may stay.
 
-Every C++20 standard container has a ctc counterpart:
+## Why you may like it
 
-| std (C++20) | ctc | Notes |
-| --- | --- | --- |
-| `array` | `ctc::array<T, N>` | Aggregate, brace elision, CTAD. |
-| `vector` | `ctc::vector<T, N>` | An `inplace_vector` that stays structural. `T` must be default-constructible. |
-| `deque` | `ctc::deque<T, N>` | The whole vector API plus `push_front`/`pop_front`. Not a ring: the layout stays canonical (front ops are O(size) — irrelevant at compile-time sizes). |
-| `forward_list` | `ctc::forward_list<T, N>` | Index-linked nodes in a flat array; stable iterators, `insert_after`/`erase_after`. |
-| `list` | `ctc::list<T, N>` | Doubly index-linked; `insert`/`erase` anywhere, bidirectional iterators. |
-| `set` / `multiset` | `ctc::set` / `ctc::multiset<K, N, Compare>` | Sorted, binary-search lookups, transparent heterogeneous `Compare` (default `ctc::less`). |
-| `map` / `multimap` | `ctc::map` / `ctc::multimap<K, V, N, Compare>` | Sorted; `m[key] = v`, `insert_or_assign`, `try_emplace`, `equal_range`. |
-| `unordered_set` … `unordered_multimap` | `ctc::unordered_*<…, Hash, KeyEqual>` | Flat, linear `KeyEqual` scans — and iteration in **insertion order, guaranteed** (an `unordered_map` models a JSON object). `Hash` is accepted and ignored: at compile-time sizes a hash table buys nothing and would poison NTTP identity. |
-| `stack` / `queue` / `priority_queue` | `ctc::stack` / `queue` / `priority_queue<T, N, …>` | The underlying container is a public member `c` (public keeps the adaptor structural). `priority_queue` is a real binary heap. |
-| `span` | *use `std::span`* | Already fully constexpr in C++20. |
-| *(strings library)* `basic_string` | `ctc::basic_string<CharT, N>` | Code-unit storage, always null-terminated (`c_str()`); aliases `string<N>`, `wstring<N>`, `u8string<N>`, `u16string<N>`, `u32string<N>`. |
-| *(utility)* `pair` | `ctc::pair<F, S>` | A structural `std::pair` (aggregate, two public members) — `std::pair` is not guaranteed structural. |
+- **There is nothing new to learn.** `push_back`, `insert`, `find`, `erase`, iterators: everything has the name and
+  the meaning that it has in `std`. Even what C++23 and C++26 have added is there, also when your compiler is set to
+  C++17. The only new thing is a number that says how many elements there is room for.
+- **Your mistakes don't compile.** One element too many, an index that doesn't exist, a key that nobody has put in:
+  while compiling, each of them is an error that says what is wrong. [See what that looks like](#when-something-is-wrong).
+- **It is light.** This is what an `#include` costs the compiler, in millions of instructions (GCC 13, C++20):
 
-API highlights:
+  ```text
+  <ctc/vector.hpp> ████ 73
+  <vector>         ███████████████████████████████████ 627
+  <ctc/string.hpp> ██████ 100
+  <string>         ████████████████████████████████████████████████ 863
+  <ctc/map.hpp>    █████ 97
+  <map>            ███████████████████████████████ 565
+  <ctc.hpp>        ███████████ 189, and that is all of it
+  ```
 
-- `basic_string`: `push_back`/`pop_back`/`append`/`+=`/`resize`/`clear`,
-  `find`/`rfind`/`contains`/`starts_with`/`ends_with`/`compare`,
-  `substr<Pos, Count>()` (a right-sized copy) and `substr(pos, count)` (a
-  view), `operator+` concatenation, comparisons against anything convertible
-  to `std::string_view`, implicit conversion to `std::string_view`, iostream
-  `<<`. Construction from literals deduces the capacity:
-  `ctc::basic_string{"hi"}` is a `ctc::string<2>` (or `ctc::make_string("hi")`;
-  alias-template deduction needs clang ≥ 19). Unlike `ctll::fixed_string`
-  (which decodes to UTF-32 code points), the content is stored as written.
+- **It is fast when it runs, too.** Everything lies side by side, and nothing is ever allocated. Over 176 operations
+  with 8, 64 and 1,000 elements, ctc needs 58 % of the time that `std` needs with GCC 16, and 54 % with clang 23.
+  [Some are slower](#what-it-costs).
+- **It never asks for memory.** That makes it good for firmware, drivers, games and audio, where `new` isn't welcome.
+  (Only a [`cfunction`](#keep-a-function) with a large function in it does.)
+- **A whole container can be a template argument.** `my_parser<ctc::vector<int, 3>{1, 2, 3}>` is fine in C++20.
 
-- `vector`: `push_back`/`emplace_back`/`pop_back`/`insert`/`erase`/`resize`/
-  `clear`, `operator[]`/`at`/`front`/`back`/`data`, iterators, element-wise
-  `==` across capacities. Elements can be aggregates, `ctc::pair`s, strings,
-  other vectors…
+**Contents:** [Start](#start-in-a-minute) | [Which one?](#which-one-do-i-need) | [Examples](#learn-it-by-example) |
+[Trouble](#when-something-is-wrong) | [Promises](#what-you-can-rely-on) | [Differences from std](#differences-from-std) |
+[Cost](#what-it-costs) | [Install](#install) | [For experts](#for-experts) | [From version 0.2](#moving-from-version-02) |
+[Contributing](#contributing)
 
-- sorted associative (`set`/`map`/`multi*`): lookups are **heterogeneous
-  through the transparent comparator** — a `std::string_view` or a string
-  literal finds a `ctc::string` key. Comparators must be stateless (they are
-  constructed on use, never stored, so they never appear in the NTTP).
-  Because a sorted-unique layout is canonical, two equal `set`s/`map`s are
-  the *same template argument* regardless of insertion order.
+## Start in a minute
 
-- unordered associative:
-  - the same heterogeneous lookups via `KeyEqual`
-  - iteration order is insertion order, guaranteed — `unordered_map` is the JSON-object container the sibling parsers need.
+1. Put `ctc.hpp` beside your code. That is the whole library.
 
-- `forward_list`/`list` are the one exception to layout canonicality: node
-  placement depends on operation history, so equal contents guarantee only
-  `==`, not NTTP identity — `shrunk<V>()`/`with_capacity()` rebuilds a list
-  compactly and canonically when identity matters.
+   ```sh
+   curl -LO https://github.com/alexios-angel/compile-time-containers/raw/main/single-header/ctc.hpp
+   ```
 
-## Oversize, then right-size
+2. Save this as `hello.cpp`:
 
-Constexpr allocation cannot escape to runtime in C++20, so the capacity is a
-template parameter. When the final size is only known after building, build in
-a generous buffer and shrink the *value*:
+```c++
+#include "ctc.hpp"
+#include <iostream>
 
-```cpp
-constexpr auto build() {              // returns ctc::vector<int, 1024>
-    ctc::vector<int, 1024> v;
-    for (int i = 2; i < 100; i += 3) v.push_back(i);
-    return v;
+int main() {
+  // The type goes first, then how many there is room for.
+  ctc::vector<int, 8> numbers{3, 1, 2};
+  numbers.push_back(4);
+
+  // constexpr says: compiler, please do it now.
+  static constexpr ctc::map<ctc::string<8>, int, 4> legs{{"cat", 4}, {"bird", 2}, {"snake", 0}};
+  static_assert(legs.at("bird") == 2);
+
+  std::cout << "A cat has " << legs.at("cat") << " legs, and " << numbers.size() << " numbers are here\n";
+}
+```
+
+```text
+A cat has 4 legs, and 4 numbers are here
+```
+
+3. Build and run it:
+
+   ```sh
+   c++ -std=c++20 hello.cpp -o hello && ./hello    # GCC, clang, Xcode
+   cl /std:c++20 /EHsc hello.cpp && hello          # Visual Studio
+   ```
+
+C++17 is enough for nearly everything. [What needs C++20](#c17-and-c20) is a short list. You use CMake?
+See [Install](#install).
+
+## Which one do I need?
+
+| You want | Take |
+|---|---|
+| a list of things, or you don't know yet | `ctc::vector<T, N>` |
+| exactly N things, always | `ctc::array<T, N>` |
+| text | `ctc::string<N>`, and `ctc::string_view` to look at a part of one |
+| to look something up by its name or number | `ctc::map<Key, Value, N>` |
+| to know whether something is there | `ctc::set<Key, N>` |
+| the same with very many lookups, or in the order in which things came | `ctc::unordered_map<Key, Value, N>`, `ctc::unordered_set<Key, N>` |
+| several values for one key | `ctc::multimap`, `ctc::multiset`, `ctc::unordered_multimap`, `ctc::unordered_multiset` |
+| to add and take away at both ends | `ctc::deque<T, N>` |
+| to put things in the middle while others stay where they are | `ctc::list<T, N>`, `ctc::forward_list<T, N>` |
+| last in, first out | `ctc::stack<T, N>` |
+| first in, first out | `ctc::queue<T, N>` |
+| always the largest one first | `ctc::priority_queue<T, N>` |
+| two things in one | `ctc::pair<A, B>` |
+| to keep a function for later | `ctc::cfunction<int(int)>` |
+
+`N` is the most elements that there will ever be. It costs memory, so don't ask for a million to be on the safe side.
+[Too much can be taken away later](#take-only-the-room-that-you-need).
+
+## Learn it by example
+
+### Look things up
+
+A table that is sorted and checked before your program starts. Nothing is parsed or allocated at run time, and a
+lookup takes any text, without making a `ctc::string` of it first.
+
+```c++
+#include "ctc.hpp"
+#include <iostream>
+#include <string_view>
+
+enum class op { add, sub, mul };
+
+constexpr ctc::map<ctc::string<4>, op, 3> operations{
+    {"add", op::add}, {"sub", op::sub}, {"mul", op::mul}};
+
+int main() {
+  for (std::string_view word : {"mul", "div"}) {
+    auto found = operations.find(word);
+    std::cout << word << (found != operations.end() ? " is fine\n" : " is unknown\n");
+  }
+}
+```
+
+```text
+mul is fine
+div is unknown
+```
+
+### Build a text
+
+```c++
+#include "ctc.hpp"
+#include <iostream>
+
+template <int Major, int Minor> constexpr auto version() {
+  ctc::string<32> text = "version ";
+  text += ctc::to_string(Major);
+  text += '.';
+  text += ctc::to_string(Minor);
+  return text;
 }
 
-constexpr auto big = build();         // 1024 slots
-constexpr auto v = ctc::shrunk<big>();   // ctc::vector<int, 33> — exactly v.size()
+constexpr auto text = version<4, 2>();
+static_assert(text == "version 4.2" && text.find("4.") == 8 && text.ends_with(".2"));
+
+int main() { std::cout << text << " has " << text.size() << " letters\n"; }
 ```
 
-`shrunk<V>()` works on every ctc container (it is
-`V.with_capacity<V.size()>()` behind the scenes). Only the right-sized value
-occupies static storage in your binary.
-
-## Structural, all the way down
-
-Non-type template parameters require structural types, so every container is a
-plain public array plus a public size — no unions, nothing private. Two
-guarantees make NTTP identity behave:
-
-- every slot past `size()` is kept equal to `T{}` by the mutators
-  (`pop_back`, `erase`, `clear`, `resize` reset vacated slots), so **equal
-  contents mean equivalent template arguments** no matter how the value was
-  built;
-
-- `ctc::pair` exists because `std::pair` is not guaranteed structural.
-
-The price: `vector<T, N>` requires a default-constructible `T` (the whole
-array exists up front). That is the trade that keeps NTTP support — a
-`union`-based lazy-construction vector cannot be structural.
-
-## Preconditions
-
-Overflowing the capacity, indexing out of range, `at()` with a missing key,
-`pop_back()` on empty — all call a non-`constexpr` trap function. In constant
-evaluation that is a **compile error** whose backtrace names the violation
-(e.g. `ctc::vector: push_back on a full vector`); at runtime it aborts.
-Nothing throws.
-
-## Using it
-
-Copy `include/` (it is self-contained, no dependencies), or:
-
-```bash
-cmake --workflow --preset debug   # builds the tests with sanitizers and runs them
-tools/single_header.py            # writes single-header/ctc.hpp
+```text
+version 4.2 has 11 letters
 ```
 
-```cmake
-find_package(ctc REQUIRED)            # or add_subdirectory / FetchContent
-target_link_libraries(app PRIVATE ctc::ctc)
+A `ctc::string` turns into a `std::string_view` by itself, so every function that takes one of those takes it, too.
+
+### Take only the room that you need
+
+Often you only know at the end how many there are. Work with plenty of room, and let `ctc::shrunk` cut it to size:
+
+```c++
+constexpr auto build = [] {
+  ctc::vector<int, 1000> squares;
+  for (int i = 1; i * i < 300; ++i) {
+    squares.push_back(i * i);
+  }
+  return squares;
+};
+constexpr auto squares = ctc::shrunk<build()>(); // a ctc::vector<int, 17>
+std::cout << squares.size() << " of " << squares.capacity() << "\n"; // 17 of 17
 ```
 
-CMake ≥ 3.14. `-DCTC_MODULE=ON` builds the module (`import ctc;`), which needs
-CMake 3.28. `cpack` makes packages from a build folder.
+### Give a container to a template
 
-## Supported compilers
+```c++
+#include "ctc.hpp"
+#include <iostream>
 
-GCC ≥ 12 and Clang ≥ 15, `-std=c++20` (CI builds every suite with GCC 12–14
-and Clang 15/16/18). MSVC is untested.
+template <auto Words> constexpr bool is_one_of(ctc::string_view word) {
+  return Words.contains(word);
+}
+
+int main() {
+  constexpr ctc::set<ctc::string<5>, 3> keywords{"if", "else", "while"};
+  std::cout << is_one_of<keywords>("else") << is_one_of<keywords>("elsa") << "\n"; // 10
+}
+```
+
+Two containers with the same elements are the same argument, whatever was done to them before.
+([Lists are special](#what-you-can-rely-on).)
+
+### Keep your own types in it
+
+Any type will do. It needs no default constructor, and a type that owns something is copied, moved and destroyed just
+as in `std`:
+
+```c++
+#include "ctc.hpp"
+#include <iostream>
+#include <memory>
+
+struct pet {
+  explicit pet(const char *its_name) : name(its_name) {}
+  const char *name;
+};
+
+int main() {
+  ctc::vector<std::unique_ptr<pet>, 4> pets;
+  pets.push_back(std::make_unique<pet>("Tom"));
+  pets.push_back(std::make_unique<pet>("Rex"));
+  pets.erase(pets.begin()); // Tom is gone, and his memory as well
+  std::cout << pets.front()->name << "\n"; // Rex
+}
+```
+
+### Keep a function
+
+`std::function` doesn't work while compiling. `ctc::cfunction` does, since C++20:
+
+```c++
+constexpr int twenty = [] {
+  ctc::vector<ctc::cfunction<int(int)>, 3> steps;
+  steps.push_back([](int x) { return x + 1; });
+  steps.push_back([factor = 4](int x) { return x * factor; });
+  int x = 4;
+  for (const auto &step : steps) {
+    x = step(x);
+  }
+  return x;
+}();
+std::cout << twenty << "\n"; // 20
+```
+
+At run time it needs no memory as long as the function is no larger than three pointers.
+
+### Loop, sort and search
+
+Every algorithm of `std` takes the iterators of ctc, and ranges and structured bindings work as well:
+
+```c++
+#include "ctc.hpp"
+#include <algorithm>
+#include <iostream>
+
+int main() {
+  ctc::vector<int, 8> v{5, 3, 9, 1};
+  std::sort(v.begin(), v.end());
+  erase_if(v, [](int x) { return x > 5; });
+  for (int x : v) {
+    std::cout << x << " ";
+  }
+
+  ctc::unordered_map<ctc::string<8>, int, 4> count;
+  for (const char *word : {"to", "be", "or", "not", "to", "be"}) {
+    ++count[word];
+  }
+  for (auto [word, times] : count) { // in the order in which they came
+    std::cout << word << ":" << times << " ";
+  }
+}
+```
+
+```text
+1 3 5 to:2 be:2 or:1 not:1
+```
+
+## When something is wrong
+
+While compiling, a broken promise is an error. This function wants to put three elements where there is room for two:
+
+```cpp
+constexpr auto v = [] {
+  ctc::vector<int, 2> v;
+  v.push_back(1);
+  v.push_back(2);
+  v.push_back(3);
+  return v;
+}();
+```
+
+clang says this, among other things. GCC and MSVC have other words for the same:
+
+```text
+hello.cpp:3:16: error: constexpr variable 'v' must be initialized by a constant expression
+...
+ctc.hpp: note: in call to 'demand(false, &"ctc: the container is full"[0])'
+...
+hello.cpp:7:3: note: in call to 'v.push_back(3)'
+    7 |   v.push_back(3);
+      |   ^~~~~~~~~~~~~~
+```
+
+The line that you look for is the one with `ctc:` in it, and the lines around it say where the call came from. At run
+time, the same mistake ends the program at once, instead of overwriting something else.
+
+| The compiler says | What you can do |
+|---|---|
+| `ctc: the container is full` | make `N` larger |
+| `ctc: there is no element with this index` | compare the index with `size()` first |
+| `ctc: there is no element with this key` | `at()` needs a key that is there. Ask with `find()` or `contains()` |
+| `ctc: the container is empty` | don't take from an empty one |
+| `ctc: more letters than the capacity` | give the string more room |
+| something about steps, operations or loop iterations | your function does much. Raise the limit: `-fconstexpr-steps=` (clang), `-fconstexpr-ops-limit=` and `-fconstexpr-loop-limit=` (GCC), `/constexpr:steps` (MSVC) |
+| a type isn't structural | what you give to a template may only have public members, and so may its elements |
+
+## What you can rely on
+
+- **Memory.** All elements are inside the container, so it is as large as `N` elements and a few numbers. A large one
+  should be `constexpr` or `static`, and not a local variable.
+- **Capacity.** It never changes. `full()` says whether there is room, `capacity()` how much there is, and `reserve()`
+  does nothing but check.
+- **Exceptions.** ctc throws none, and works with `-fno-exceptions` and `-fno-rtti`.
+- **Copies** of a container are as good as copies of its elements. It is trivially copyable if they are.
+- **Threads.** As in `std`: any number of them may read, or one may write.
+- **The same elements are the same template argument**, for every container but these: a `list` or `forward_list`
+  depends on what was done to it, and a `deque` that gave away elements at its front, too, until `ctc::shrunk` makes a
+  new one of it.
+
+| | Look up | Add or take away | Iterators and references stay valid |
+|---|---|---|---|
+| `vector`, `string` | constant, by index | constant at the end, linear elsewhere | in front of the change |
+| `deque` | constant, by index | constant at both ends, linear elsewhere | when only the ends change |
+| `list`, `forward_list` | linear | constant | until their element is taken away |
+| `set`, `map`, `multiset`, `multimap` | logarithmic | linear: what is behind moves | in front of the change |
+| `unordered_...` | constant on average | constant on average | until their element is taken away |
+| `priority_queue` | constant, the largest | logarithmic | |
+
+The unordered containers keep the order in which their elements came. That is a promise, too.
+
+## Differences from std
+
+Nearly all members, types and functions that these containers have in `std` are there, from C++17 to C++26, whatever
+standard you use. The rest is left out for a reason:
+
+| Not there | Why |
+|---|---|
+| `allocator_type`, `get_allocator`, and constructors with an allocator | there is nothing to allocate |
+| `traits_type` | letters are always compared as `std::char_traits` does it |
+| `stof`, `stod`, `stold` | reading them right takes a lot of code. Use `std::strtod` |
+| `std::hash` for strings | its header costs more than all of ctc. `ctc::hash` takes them |
+| `std::tuple_size`, `std::tuple_element` | their header, too. Structured bindings work without them |
+| `target`, `target_type` | they need RTTI |
+| `enable_view`, `enable_borrowed_range` | they are in `<ranges>`, and that is a large header |
+
+And this is there, but not quite the same:
+
+- **What `std` answers with an exception ends the program**, or the compilation: `at()` with a wrong index or key,
+  `stoi()` with a text that isn't a number, a container that is full.
+- **Iterators don't move from one list to the other.** `splice` and `merge` between two lists move the elements, as
+  each list keeps its own inside itself. Within one list, `splice` is what you know.
+- **`swap` and moving** touch every element. A container of numbers that you moved from still has them.
+- **`map{{1, 'a'}, {1, 'b'}}` keeps the last value** for a key. The first version of ctc promised that. `insert` keeps
+  the first one, as in `std`.
+- **The key of a map can be changed** through an iterator, because `ctc::pair<Key, Value>` has no `const` in it. Don't.
+- **`string{3, 'x'}` is `"xxx"`.** That is another promise of the first version.
+- **`>>` and `getline` stop when a string is full**, and what is left stays in the stream.
+- **`string + text` has room for both**, so its type is a longer string.
+- **An erased element of an unordered container makes the others move while compiling**, so don't keep iterators then.
+- **Pointers have no hash**, because the compiler doesn't know where things will be. An unordered container with
+  pointers as keys looks at one after the other.
+- **A pointer to a member isn't a function** for `cfunction`. Use a lambda.
+- **`forward_list` knows its `size()`.**
+
+### C++17 and C++20
+
+| | C++17 | C++20 |
+|---|---|---|
+| Containers of numbers, letters, enums, pairs and simple structs | while compiling and at run time | the same |
+| Containers of types with a destructor | at run time | while compiling, too, if there is a default value and room for up to 5,000 |
+| Containers of types that can't be copied or assigned | at run time | at run time |
+| `cfunction` | at run time | while compiling, too |
+| A container as a template argument | as `const auto &`, for a `static constexpr` one | by value |
+| `<=>` | | if you include `<compare>` |
+
+## What it costs
+
+**To include.** Millions of instructions that the compiler needs, C++20, without anything else in the file:
+
+| | GCC 13 | GCC 16 | clang 23 |
+|---|---|---|---|
+| `array` | 44 (`std`: 279) | 58 (`std`: 368) | 71 (`std`: 346) |
+| `vector` | 73 (`std`: 627) | 87 (`std`: 777) | 100 (`std`: 819) |
+| `string` | 100 (`std`: 863) | 115 (`std`: 1133) | 126 (`std`: 941) |
+| `string_view` | 65 (`std`: 428) | 80 (`std`: 612) | 92 (`std`: 520) |
+| `deque` | 73 (`std`: 548) | 88 (`std`: 705) | 100 (`std`: 637) |
+| `list` | 74 (`std`: 478) | 89 (`std`: 675) | 98 (`std`: 577) |
+| `forward_list` | 74 (`std`: 494) | 89 (`std`: 662) | 98 (`std`: 593) |
+| `set` | 96 (`std`: 555) | 111 (`std`: 733) | 120 (`std`: 654) |
+| `map` | 97 (`std`: 565) | 112 (`std`: 744) | 120 (`std`: 661) |
+| `unordered_set` | 120 (`std`: 665) | 135 (`std`: 825) | 139 (`std`: 749) |
+| `unordered_map` | 120 (`std`: 674) | 135 (`std`: 833) | 140 (`std`: 758) |
+| `stack` | 75 (`std`: 553) | 90 (`std`: 719) | 102 (`std`: 647) |
+| `queue` | 80 (`std`: 698) | 95 (`std`: 874) | 107 (`std`: 891) |
+| `cfunction` | 40 (`std`: 996) | 54 (`std`: 1080) | 67 (`std`: 1063) |
+| all of `<ctc.hpp>` | 189 | 205 | 200 |
+
+**To use while compiling.** 1,000 `push_back`, 500 insertions into a `map` and 10,000 letters for a `string` take
+114 thousand steps with clang 23 and 3.0 million with GCC 16, all three together. The compilers stop at 1 million
+(clang) and 33 million (GCC) if nobody tells them otherwise. A map with 5,000 keys in any order takes GCC 13 less than
+30 seconds.
+
+**When it runs.** Nanoseconds for one element of a container with 64 of them, compiled with `-O2`. `std` had an easy
+time: its vectors and strings had reserved their memory, and its other containers got theirs from a list of free blocks.
+
+| | GCC 16 | `std` | clang 23 | `std` |
+|---|---|---|---|---|
+| vector, push_back | 0.3 | 0.7 | 0.1 | 0.5 |
+| vector, insert and erase in the middle | 13.9 | 14.0 | 13.7 | 13.5 |
+| deque, first in, first out | 1.1 | 1.4 | 0.8 | 1.1 |
+| list, push_back | 1.4 | 3.9 | 1.7 | 3.6 |
+| string, push_back | 0.5 | 0.9 | 0.5 | 0.9 |
+| map, fill | 7.7 | 13.4 | 7.5 | 17.8 |
+| map, find | 4.2 | 3.1 | 3.9 | 6.1 |
+| map, copy | 0.1 | 3.6 | 0.1 | 3.3 |
+| map of texts, find | 26.0 | 27.8 | 25.1 | 41.7 |
+| unordered_map, find | 1.3 | 1.9 | 1.2 | 1.6 |
+| unordered_map, erase and insert again | 5.8 | 12.4 | 12.0 | 15.1 |
+| priority_queue, push all, pop all | 7.5 | 12.0 | 8.1 | 6.4 |
+| cfunction, call | 1.7 | 1.6 | 1.6 | 1.7 |
+| cfunction, make a large one | 3.1 | 13.0 | 3.2 | 12.4 |
+
+These are slower than in `std`, and will stay so:
+
+- **Walking through a `list`, a `forward_list` or an unordered container** takes 1.0 ns for each element instead of
+  0.8, because a number has to be turned into an address.
+- **Putting something into a large `set` or `map` and taking it out again:** 178.3 ns instead of 110.5 at 1,000
+  elements, because all that is behind it moves. Do you do that a lot? Take an unordered one.
+- **Finding a number in a small `map` or `set` with GCC:** 4.2 ns instead of 3.1. With clang it is 3.9 instead of 6.1.
+- **`[]`** checks its index, also at run time. At random places that is 0.5 ns instead of 0.3.
+- **Sorting a `forward_list`** takes 24.9 ns for each element instead of 7.7. Sorting a `list` is as fast as in `std`.
+
+## Install
+
+ctc is a folder of headers, and has no dependencies.
+
+- **One file:** [single-header/ctc.hpp](single-header/ctc.hpp).
+- **Copy** the folder `include/`, and include `<ctc.hpp>` or only what you need, such as `<ctc/vector.hpp>`.
+- **CMake**, 3.14 or newer:
+
+  ```cmake
+  include(FetchContent)
+  FetchContent_Declare(ctc GIT_REPOSITORY https://github.com/alexios-angel/compile-time-containers GIT_TAG main)
+  FetchContent_MakeAvailable(ctc)
+  target_link_libraries(your_program PRIVATE ctc::ctc)
+  ```
+
+  After `cmake --install`, `find_package(ctc)` and `pkg-config ctc` find it as well.
+- **A module:** with `-DCTC_MODULE=ON`, C++20 and CMake 3.28, `import ctc;` works.
+
+### Compilers
+
+| | Versions | Standards |
+|---|---|---|
+| GCC | 9 and newer | C++17 to C++26 |
+| clang | 14 and newer, with libstdc++ and libc++ | C++17 to C++26 |
+| MSVC | 14.29 (Visual Studio 2019 16.11) and newer | C++17 and later |
+| AppleClang | Xcode 16 and newer | C++17 and later |
+
+CI builds and tests all of these, so its badge at the top says whether they work today.
+
+## For experts
+
+### How it works
+
+A container is a stack of small base classes, and each of them adds what follows from the ones below:
+
+```text
+comparable     == != < > <= >= <=>, from the elements
+  container      types, empty(), full(), cbegin(), swap(), ...
+    reversible     rbegin(), rend(), ...
+      assignable     assign(), assign_range()
+        sequence       push_back(), insert(), erase(), append_range(), ...
+          row            elements side by side: vector, string, deque
+          linked         elements with numbers of their neighbours: list, forward_list, unordered_...
+            keyed          everything with keys, over a sorted row or over buckets
+```
+
+- **Elements are in a plain array** as long as that makes no difference: `T items[N]{}`, for every `T` that has a
+  constant default value and nothing to do in its destructor. This is what lets a container be a template argument.
+  For other types the array is in a union, and only as many elements are alive as `size()` says.
+- **Places that aren't used are `T{}` while compiling**, so that two containers with the same elements are the same
+  template argument. At run time nobody cleans up.
+- **Links are numbers.** A pointer into itself would be wrong after each copy. They have four bytes, although one would
+  often do, because processors are slow to read such a small piece that was just written. Sorting a list or filling a map
+  from a range only sorts these numbers, and then moves each element once.
+- **A `deque` is a ring.** While compiling, its elements begin at the first place as long as nobody takes one from the
+  front.
+- **All that comes from outside is in [base.hpp](include/ctc/base.hpp):** `std::initializer_list`, `std::byte`, a few
+  tags in C++17, and builtins that GCC, clang and MSVC share. Define `CTC_STD_HEADER` as the name of another header,
+  and ctc takes them from there and works without a standard library.
+
+### Add a container
+
+It takes one header, and one line in [ctc.hpp](include/ctc.hpp). This one keeps the last `N` things that it was given:
+
+```c++
+#include "ctc.hpp"
+#include <iostream>
+
+struct history_kind; // only histories can be compared with histories
+
+template <class T, size_t N>
+struct history : ctc::detail::constructors<ctc::detail::row<
+                     history_kind, history<T, N>, T, N, ctc::detail::shape::ring>> {
+  constexpr void pop_front() { this->cut_front_(1); }
+  constexpr void remember(const T &value) {
+    if (this->full()) {
+      pop_front();
+    }
+    this->push_back(value);
+  }
+};
+
+constexpr auto last_three = [] {
+  history<int, 3> all;
+  for (int i = 1; i <= 10; ++i) {
+    all.remember(i);
+  }
+  return all;
+}();
+static_assert(last_three.front() == 8 && last_three[1] == 9 && *last_three.rbegin() == 10);
+
+int main() {
+  for (int one : last_three) {
+    std::cout << one << " ";
+  }
+}
+```
+
+```text
+8 9 10
+```
+
+Iterators, comparisons, `insert`, `erase`, `assign` and all the rest came with the row. Members whose names end with an
+underscore belong to ctc itself. They are public only because a template argument may not have private members.
+
+## Moving from version 0.2
+
+Programs that were written for the first version compile unchanged as C++20, and its tests are still
+[here](tests/cxx20). What you could notice:
+
+- `ctc.hpp` doesn't bring in `<string_view>`, `<type_traits>`, `<utility>` and `<cstdlib>` any more. Include what you use.
+- `deque` and the unordered containers have no `data()`, because their elements don't begin at the first place, or
+  aren't in order. Their iterators, and those of the lists, are classes.
+- `ctc::string{'a', 'b'}` is `"ab"`. It was a mistake before.
+- `v.insert(v.begin(), v.front())` inserts what it says. It inserted something else before.
+- The unordered containers have no `<`, as in `std`.
+- The hash that you give to an unordered container is used now.
+- The Makefile is gone. CMake does it all.
+
+## Contributing
+
+`./check` does what CI does: it checks the format, builds all tests with warnings as errors, and runs them with
+sanitizers, and it runs all code in this file. A test says what has to be true in a `CHECK(...)`, which is looked at
+twice: while compiling and again when the test runs. For every container, thousands of random operations are compared
+with what `std` does. [AGENTS.md](AGENTS.md) has the rules for AI assistants, and they do no harm to humans either.
 
 ## License
 
-[MIT](LICENSE).
+[MIT](LICENSE)

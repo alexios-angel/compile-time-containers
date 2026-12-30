@@ -3,4 +3,5 @@
 export CXX="${CXX:-clang++}"
 uvx clang-format@23.1.8 --dry-run --Werror $(git ls-files '*.cpp' '*.cppm' '*.hpp')
 tools/single_header.py --check
+tools/readme_code.py
 cmake --workflow --preset debug
