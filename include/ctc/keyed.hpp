@@ -228,14 +228,14 @@ template <class Base, class Key, class T> struct mapping : Base {
 
   template <class K = Key> constexpr mapped_type &at(const K &key) {
     const auto found = this->me().find(key);
-    CTC_REQUIRE(found != this->me().end(),
-                "ctc: there is no element with this key");
+    const bool is_there = found != this->me().end();
+    CTC_REQUIRE(is_there, "ctc: there is no element with this key");
     return found->second;
   }
   template <class K = Key> constexpr const mapped_type &at(const K &key) const {
     const auto found = this->me().find(key);
-    CTC_REQUIRE(found != this->me().end(),
-                "ctc: there is no element with this key");
+    const bool is_there = found != this->me().end();
+    CTC_REQUIRE(is_there, "ctc: there is no element with this key");
     return found->second;
   }
   template <class K = Key> constexpr mapped_type &operator[](K &&key) {

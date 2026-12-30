@@ -216,8 +216,8 @@ CTC_EXPORT template <size_t N> struct bitset {
   }
   constexpr unsigned long to_ulong() const {
     const unsigned long long number = to_ullong();
-    CTC_REQUIRE(static_cast<unsigned long>(number) == number,
-                "ctc: the number is too large");
+    const bool fits = static_cast<unsigned long>(number) == number;
+    CTC_REQUIRE(fits, "ctc: the number is too large");
     return static_cast<unsigned long>(number);
   }
   template <class CharT = char>
@@ -244,8 +244,8 @@ CTC_EXPORT template <size_t N> struct bitset {
   constexpr void read_(basic_string_view<CharT> text, CharT zero, CharT one) {
     const size_t many = text.size() < N ? text.size() : N;
     for (size_t i = 0; i < text.size(); ++i) {
-      CTC_REQUIRE(text[i] == zero || text[i] == one,
-                  "ctc: this letter isn't a bit");
+      const bool is_bit = text[i] == zero || text[i] == one;
+      CTC_REQUIRE(is_bit, "ctc: this letter isn't a bit");
       if (i < many) {
         put_(many - 1 - i, text[i] == one);
       }

@@ -134,9 +134,9 @@ struct span : detail::extent_of<Extent> {
   }
   /// Some elements from the middle, or all that follow.
   constexpr span<T> subspan(size_t from, size_t many = dynamic_extent) const {
-    CTC_REQUIRE(from <= size() &&
-                    (many == dynamic_extent || many <= size() - from),
-                "ctc: the span is shorter than this");
+    const bool are_here =
+        from <= size() && (many == dynamic_extent || many <= size() - from);
+    CTC_REQUIRE(are_here, "ctc: the span is shorter than this");
     return {data_ + from, many == dynamic_extent ? size() - from : many};
   }
   template <size_t Many> constexpr span<T, Many> first() const {

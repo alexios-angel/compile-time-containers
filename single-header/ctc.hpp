@@ -147,9 +147,17 @@ extern "C" __declspec(noreturn) void __fastfail(unsigned int);
 #endif
 
 /// Ends the program or the compilation if the caller broke a promise. It isn't
-/// a function, because each call takes steps of its own while compiling.
+/// a function, because each call takes steps of its own while compiling. MSVC
+/// shows the first line where it stops and nothing else, so the reason has to
+/// be on that one.
+#if defined(_MSC_VER) && !defined(__clang__)
+#define CTC_REQUIRE(holds, otherwise)                                          \
+  ((holds) ? static_cast<void>(0)                                              \
+           : ::ctc::detail::precondition_violated(otherwise))
+#else
 #define CTC_REQUIRE(holds, otherwise)                                          \
   ((holds) ? static_cast<void>(0) : ::ctc::detail::demand(false, otherwise))
+#endif
 
 namespace ctc {
 
@@ -1677,8 +1685,8 @@ struct CTC_EMPTY_BASES row : row_base<Kind, Self, T, N, Shape>,
   constexpr iterator erase(const_iterator from, const_iterator upto) {
     const size_t at = number_of_(from);
     const auto many = static_cast<size_t>(upto - from);
-    CTC_REQUIRE(many <= size_ - at,
-                "ctc: these are no elements of the container");
+    const bool are_here = many <= size_ - at;
+    CTC_REQUIRE(are_here, "ctc: these are no elements of the container");
     if constexpr (is_ring) {
       if (!__builtin_is_constant_evaluated() && at < size_ - at - many) {
         shift_(many, 0, at);
@@ -2452,8 +2460,8 @@ constexpr Number read_number(basic_string_view<CharT> text, size_t *read,
     text.remove_prefix(1);
   }
   read_system(text, base);
-  CTC_REQUIRE(!text.empty() && digit_of(text.front()) < base,
-              "ctc: there is no number at the start of this text");
+  const bool is_one = !text.empty() && digit_of(text.front()) < base;
+  CTC_REQUIRE(is_one, "ctc: there is no number at the start of this text");
   const unsigned long long most =
       (~0ULL >> (64 - (8 * sizeof(Number)) + (has_sign ? 1 : 0))) +
       (has_sign && negative ? 1 : 0);
@@ -2461,8 +2469,9 @@ constexpr Number read_number(basic_string_view<CharT> text, size_t *read,
   for (; !text.empty() && digit_of(text.front()) < base;
        text.remove_prefix(1)) {
     const auto digit = static_cast<unsigned long long>(digit_of(text.front()));
-    CTC_REQUIRE(value <= (most - digit) / static_cast<unsigned long long>(base),
-                "ctc: this number is too large for its type");
+    const bool fits =
+        value <= (most - digit) / static_cast<unsigned long long>(base);
+    CTC_REQUIRE(fits, "ctc: this number is too large for its type");
     value = (value * static_cast<unsigned long long>(base)) + digit;
   }
   if (read != nullptr) {
@@ -2746,8 +2755,8 @@ private:
     count = this->substr(at, count).size();
     const size_t before = this->size_;
     const size_t size = before - count + by.size();
-    CTC_REQUIRE(by.size() <= N - (before - count),
-                "ctc: more letters than the capacity");
+    const bool fits = by.size() <= N - (before - count);
+    CTC_REQUIRE(fits, "ctc: more letters than the capacity");
     if (by.size() != count) {
       detail::slide(this->places_.items, at + by.size(), at + count,
                     before - count - at);
@@ -3133,8 +3142,8 @@ CTC_EXPORT template <size_t N> struct bitset {
   }
   constexpr unsigned long to_ulong() const {
     const unsigned long long number = to_ullong();
-    CTC_REQUIRE(static_cast<unsigned long>(number) == number,
-                "ctc: the number is too large");
+    const bool fits = static_cast<unsigned long>(number) == number;
+    CTC_REQUIRE(fits, "ctc: the number is too large");
     return static_cast<unsigned long>(number);
   }
   template <class CharT = char>
@@ -3161,8 +3170,8 @@ CTC_EXPORT template <size_t N> struct bitset {
   constexpr void read_(basic_string_view<CharT> text, CharT zero, CharT one) {
     const size_t many = text.size() < N ? text.size() : N;
     for (size_t i = 0; i < text.size(); ++i) {
-      CTC_REQUIRE(text[i] == zero || text[i] == one,
-                  "ctc: this letter isn't a bit");
+      const bool is_bit = text[i] == zero || text[i] == one;
+      CTC_REQUIRE(is_bit, "ctc: this letter isn't a bit");
       if (i < many) {
         put_(many - 1 - i, text[i] == one);
       }
@@ -4034,14 +4043,14 @@ template <class Base, class Key, class T> struct mapping : Base {
 
   template <class K = Key> constexpr mapped_type &at(const K &key) {
     const auto found = this->me().find(key);
-    CTC_REQUIRE(found != this->me().end(),
-                "ctc: there is no element with this key");
+    const bool is_there = found != this->me().end();
+    CTC_REQUIRE(is_there, "ctc: there is no element with this key");
     return found->second;
   }
   template <class K = Key> constexpr const mapped_type &at(const K &key) const {
     const auto found = this->me().find(key);
-    CTC_REQUIRE(found != this->me().end(),
-                "ctc: there is no element with this key");
+    const bool is_there = found != this->me().end();
+    CTC_REQUIRE(is_there, "ctc: there is no element with this key");
     return found->second;
   }
   template <class K = Key> constexpr mapped_type &operator[](K &&key) {
@@ -6016,9 +6025,9 @@ struct span : detail::extent_of<Extent> {
   }
   /// Some elements from the middle, or all that follow.
   constexpr span<T> subspan(size_t from, size_t many = dynamic_extent) const {
-    CTC_REQUIRE(from <= size() &&
-                    (many == dynamic_extent || many <= size() - from),
-                "ctc: the span is shorter than this");
+    const bool are_here =
+        from <= size() && (many == dynamic_extent || many <= size() - from);
+    CTC_REQUIRE(are_here, "ctc: the span is shorter than this");
     return {data_ + from, many == dynamic_extent ? size() - from : many};
   }
   template <size_t Many> constexpr span<T, Many> first() const {

@@ -113,9 +113,17 @@ extern "C" __declspec(noreturn) void __fastfail(unsigned int);
 #endif
 
 /// Ends the program or the compilation if the caller broke a promise. It isn't
-/// a function, because each call takes steps of its own while compiling.
+/// a function, because each call takes steps of its own while compiling. MSVC
+/// shows the first line where it stops and nothing else, so the reason has to
+/// be on that one.
+#if defined(_MSC_VER) && !defined(__clang__)
+#define CTC_REQUIRE(holds, otherwise)                                          \
+  ((holds) ? static_cast<void>(0)                                              \
+           : ::ctc::detail::precondition_violated(otherwise))
+#else
 #define CTC_REQUIRE(holds, otherwise)                                          \
   ((holds) ? static_cast<void>(0) : ::ctc::detail::demand(false, otherwise))
+#endif
 
 namespace ctc {
 

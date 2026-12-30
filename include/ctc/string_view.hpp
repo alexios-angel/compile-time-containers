@@ -432,8 +432,8 @@ constexpr Number read_number(basic_string_view<CharT> text, size_t *read,
     text.remove_prefix(1);
   }
   read_system(text, base);
-  CTC_REQUIRE(!text.empty() && digit_of(text.front()) < base,
-              "ctc: there is no number at the start of this text");
+  const bool is_one = !text.empty() && digit_of(text.front()) < base;
+  CTC_REQUIRE(is_one, "ctc: there is no number at the start of this text");
   const unsigned long long most =
       (~0ULL >> (64 - (8 * sizeof(Number)) + (has_sign ? 1 : 0))) +
       (has_sign && negative ? 1 : 0);
@@ -441,8 +441,9 @@ constexpr Number read_number(basic_string_view<CharT> text, size_t *read,
   for (; !text.empty() && digit_of(text.front()) < base;
        text.remove_prefix(1)) {
     const auto digit = static_cast<unsigned long long>(digit_of(text.front()));
-    CTC_REQUIRE(value <= (most - digit) / static_cast<unsigned long long>(base),
-                "ctc: this number is too large for its type");
+    const bool fits =
+        value <= (most - digit) / static_cast<unsigned long long>(base);
+    CTC_REQUIRE(fits, "ctc: this number is too large for its type");
     value = (value * static_cast<unsigned long long>(base)) + digit;
   }
   if (read != nullptr) {

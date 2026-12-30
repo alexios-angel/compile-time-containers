@@ -272,8 +272,8 @@ private:
     count = this->substr(at, count).size();
     const size_t before = this->size_;
     const size_t size = before - count + by.size();
-    CTC_REQUIRE(by.size() <= N - (before - count),
-                "ctc: more letters than the capacity");
+    const bool fits = by.size() <= N - (before - count);
+    CTC_REQUIRE(fits, "ctc: more letters than the capacity");
     if (by.size() != count) {
       detail::slide(this->places_.items, at + by.size(), at + count,
                     before - count - at);
