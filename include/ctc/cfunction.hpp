@@ -70,8 +70,7 @@ struct signature_of<R (C::*)(Arguments...) const noexcept> {
 /// std::function that also works while compiling, since C++20. There it takes
 /// memory from the compiler, and at run time only if the function is larger
 /// than three pointers.
-CTC_EXPORT template <class R, class... Arguments>
-class cfunction<R(Arguments...)> {
+template <class R, class... Arguments> class cfunction<R(Arguments...)> {
   using callable = detail::callable<R, Arguments...>;
   template <class F>
   using only_functions =
