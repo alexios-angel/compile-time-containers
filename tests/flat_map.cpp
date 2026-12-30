@@ -6,7 +6,7 @@
 #include <iterator>
 #include <type_traits>
 #include <utility>
-#if __cplusplus >= 202002L
+#if CTC_STANDARD > 201703L
 #include <ranges>
 #endif
 
@@ -116,7 +116,7 @@ static bool keeps_only_what_lives() {
 }
 CHECK_RUNNING(keeps_only_what_lives());
 
-#if __cplusplus >= 202002L
+#if CTC_STANDARD > 201703L
 static_assert(std::ranges::random_access_range<M> &&
               std::ranges::random_access_range<const M>);
 static_assert(same_argument<M{{1, 'a'}, {2, 'b'}}, M{{2, 'b'}, {1, 'a'}}>);

@@ -6,7 +6,7 @@
 #include <iterator>
 #include <string_view>
 #include <type_traits>
-#if __cplusplus >= 202002L
+#if CTC_STANDARD > 201703L
 #include <compare>
 #include <ranges>
 #endif
@@ -88,7 +88,7 @@ CHECK(names.contains("a") && names.find("d") == names.end() &&
 static_assert(std::is_same_v<decltype(ctc::set{3, 1}), ctc::set<int, 2>> &&
               std::is_same_v<S::iterator, S::const_iterator> &&
               std::is_trivially_copyable_v<S>);
-#if __cplusplus >= 202002L
+#if CTC_STANDARD > 201703L
 static_assert(same_argument<S{3, 1, 5}, AFTER(s.insert(2); s.erase(2))> &&
               same_argument<S{}, AFTER(s.clear())> &&
               std::ranges::contiguous_range<S> && std::three_way_comparable<S>);

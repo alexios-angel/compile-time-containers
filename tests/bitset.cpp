@@ -100,7 +100,7 @@ static bool reads_and_writes() {
 }
 CHECK_RUNNING(reads_and_writes());
 
-#if __cplusplus >= 202002L
+#if CTC_STANDARD > 201703L
 static_assert(same_argument<B("101"), B(5)>);
 constexpr Large without_a_word() {
   return Large().set(3).set(70).set(129).reset(3).reset(70);

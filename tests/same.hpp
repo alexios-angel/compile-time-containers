@@ -6,6 +6,8 @@
 #ifndef CTC_TESTS_SAME_HPP
 #define CTC_TESTS_SAME_HPP
 
+#include <ctc/base.hpp> // CTC_STANDARD
+
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -290,7 +292,7 @@ constexpr bool common_operation(unsigned what, C &a, C &b, random &r,
     swap(a, b);
     d.contents(b);
     return true;
-#if __cplusplus >= 202002L
+#if CTC_STANDARD > 201703L
   case 28:
     d.add(erase_if(a, is_even{}));
     return true;
@@ -878,7 +880,7 @@ constexpr void string_question(unsigned what, const C &a, const C &b, random &r,
     d.add(seen.size() + static_cast<u64>(a.c_str()[size] == '\0') + a.length());
     break;
   }
-#if __cplusplus >= 202002L
+#if CTC_STANDARD > 201703L
   case 14:
     d.add(static_cast<u64>(a.starts_with(view)) +
           2 * static_cast<u64>(a.starts_with(letter)) +
@@ -1189,7 +1191,7 @@ constexpr void associative_operation(unsigned what, C &a, C &b, random &r,
     d.add(static_cast<u64>(range == from));
     break;
   }
-#if __cplusplus >= 202002L
+#if CTC_STANDARD > 201703L
   case 19:
     if (r.below(2)) {
       d.add(erase_if(a, [](const auto &one) { return number(one) % 5 == 0; }));

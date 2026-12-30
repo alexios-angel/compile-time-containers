@@ -7,7 +7,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
-#if __cplusplus >= 202002L
+#if CTC_STANDARD > 201703L
 #include <compare>
 #include <ranges>
 #endif
@@ -135,7 +135,7 @@ constexpr std::size_t letters_read(const char *text) {
 }
 CHECK(letters_read("42 x") == 2 && letters_read("  -42") == 5);
 
-#if __cplusplus >= 202002L
+#if CTC_STANDARD > 201703L
 static_assert(std::ranges::contiguous_range<S> && std::three_way_comparable<S>);
 CHECK((S("a") <=> S("b")) < 0 && (S("b") <=> "a") > 0);
 static_assert(same_argument<AFTER(s.clear()), S{}> &&

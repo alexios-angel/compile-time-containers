@@ -7,7 +7,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
-#if __cplusplus >= 202002L
+#if CTC_STANDARD > 201703L
 #include <compare>
 #endif
 
@@ -85,7 +85,7 @@ static_assert(
     std::is_same_v<decltype(ctc::basic_string_view(std::string_view("x"))), V>);
 static_assert(std::is_trivially_copyable_v<V> &&
               std::is_same_v<V::iterator, const char *>);
-#if __cplusplus >= 202002L
+#if CTC_STANDARD > 201703L
 CHECK((V("a") <=> V("b")) < 0 && (V("a") <=> "a") == 0);
 #endif
 

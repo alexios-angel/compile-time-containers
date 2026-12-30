@@ -5,7 +5,7 @@
 
 #include <string_view>
 #include <type_traits>
-#if __cplusplus >= 202002L
+#if CTC_STANDARD > 201703L
 #include <compare>
 #include <ranges>
 #endif
@@ -85,7 +85,7 @@ static_assert(std::is_trivially_copyable_v<M> &&
               std::is_same_v<M::value_type, ctc::pair<int, int>> &&
               std::is_same_v<M::mapped_type, int> &&
               std::is_same_v<Several::mapped_type, int>);
-#if __cplusplus >= 202002L
+#if CTC_STANDARD > 201703L
 static_assert(same_argument<M{{3, 30}, {1, 10}}, AFTER(m.erase(5))> &&
               std::ranges::contiguous_range<M> && std::three_way_comparable<M>);
 static_assert(std::is_same_v<decltype(ctc::shrunk<M{{3, 30}, {1, 10}}>()),

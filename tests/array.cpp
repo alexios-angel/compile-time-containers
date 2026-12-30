@@ -4,7 +4,7 @@
 #include "elements.hpp"
 
 #include <type_traits>
-#if __cplusplus >= 202002L
+#if CTC_STANDARD > 201703L
 #include <compare>
 #include <ranges>
 #endif
@@ -44,7 +44,7 @@ CHECK(sum() == 6);
 
 static_assert(std::is_same_v<decltype(ctc::array{1, 2, 3}), A> &&
               std::is_aggregate_v<A> && std::is_trivially_copyable_v<A>);
-#if __cplusplus >= 202002L
+#if CTC_STANDARD > 201703L
 static_assert(std::ranges::contiguous_range<A> &&
               same_argument<AFTER(a[2] = 0), A{1, 2}> &&
               std::three_way_comparable<A>);

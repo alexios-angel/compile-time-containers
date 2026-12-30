@@ -134,7 +134,7 @@ static_assert(
                        ctc::unordered_set<int, 4>::iterator>::iterator_category,
                    std::forward_iterator_tag>);
 static_assert(std::is_trivially_copyable_v<ctc::unordered_map<int, int, 40>>);
-#if __cplusplus >= 202002L
+#if CTC_STANDARD > 201703L
 template <class Set> constexpr Set without_some() {
   Set s{1, 2, 3, 4};
   s.erase(2);

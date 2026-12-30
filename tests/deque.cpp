@@ -5,7 +5,7 @@
 
 #include <iterator>
 #include <type_traits>
-#if __cplusplus >= 202002L
+#if CTC_STANDARD > 201703L
 #include <compare>
 #include <ranges>
 #endif
@@ -84,7 +84,7 @@ static_assert(
 static_assert(std::is_convertible_v<D::iterator, D::const_iterator> &&
               !std::is_convertible_v<D::const_iterator, D::iterator>);
 
-#if __cplusplus >= 202002L
+#if CTC_STANDARD > 201703L
 static_assert(std::ranges::random_access_range<D> &&
               std::ranges::random_access_range<const D> &&
               std::three_way_comparable<D>);

@@ -5,7 +5,7 @@
 #include "elements.hpp"
 
 #include <type_traits>
-#if __cplusplus >= 202002L
+#if CTC_STANDARD > 201703L
 #include <compare>
 #endif
 
@@ -91,7 +91,7 @@ static_assert(std::is_same_v<decltype(ctc::stack(ctc::vector<int, 4>{})),
                              ctc::stack<int, 4>> &&
               std::is_same_v<decltype(ctc::queue(ctc::deque<int, 4>{})),
                              ctc::queue<int, 4>>);
-#if __cplusplus >= 202002L
+#if CTC_STANDARD > 201703L
 static_assert(
     same_argument<stacked(), ctc::stack<int, 4>(ctc::vector<int, 4>{1, 2})> &&
     std::three_way_comparable<ctc::queue<int, 4>>);

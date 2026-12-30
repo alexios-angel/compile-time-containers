@@ -6,7 +6,7 @@
 
 #include <iterator>
 #include <type_traits>
-#if __cplusplus >= 202002L
+#if CTC_STANDARD > 201703L
 #include <compare>
 #include <ranges>
 #endif
@@ -104,7 +104,7 @@ static_assert(
 static_assert(std::is_convertible_v<L::iterator, L::const_iterator> &&
               !std::is_convertible_v<L::const_iterator, L::iterator>);
 
-#if __cplusplus >= 202002L
+#if CTC_STANDARD > 201703L
 static_assert(std::ranges::bidirectional_range<L> &&
               std::ranges::forward_range<F> &&
               !std::ranges::bidirectional_range<F>);

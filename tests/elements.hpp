@@ -2,6 +2,8 @@
 #ifndef CTC_TESTS_ELEMENTS_HPP
 #define CTC_TESTS_ELEMENTS_HPP
 
+#include <ctc/base.hpp> // CTC_STANDARD
+
 #include <cstddef>
 #include <initializer_list>
 #include <type_traits>
@@ -112,7 +114,7 @@ takes_a_list(std::initializer_list<typename Container::value_type> list) {
 #define CTC_TEST_IDS_WHILE_COMPILING 0
 #endif
 
-#if __cplusplus >= 202002L || (defined(_MSVC_LANG) && _MSVC_LANG >= 202002L)
+#if CTC_STANDARD > 201703L
 /// Two values are the same template argument if these are the same type.
 template <auto Value> struct tag {};
 template <auto A, auto B>

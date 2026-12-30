@@ -36,7 +36,7 @@ CTC_CONSTEXPR_20 bool hands_references_on() {
   add(value);
   return value == 42;
 }
-#if __cplusplus >= 202002L
+#if CTC_STANDARD > 201703L
 CHECK(calls_copies_and_moves());
 CHECK(can_be_emptied());
 CHECK(hands_references_on());

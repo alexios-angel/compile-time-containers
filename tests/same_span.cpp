@@ -1,7 +1,7 @@
 // ctc::span does what std::span does.
 #include <ctc/span.hpp>
 
-#if __cplusplus >= 202002L || (defined(_MSVC_LANG) && _MSVC_LANG >= 202002L)
+#if CTC_STANDARD > 201703L
 #include <span>
 
 #include "same.hpp"

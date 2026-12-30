@@ -6,7 +6,7 @@
 #include <array>
 #include <iterator>
 #include <type_traits>
-#if __cplusplus >= 202002L
+#if CTC_STANDARD > 201703L
 #include <compare>
 #include <ranges>
 #endif
@@ -115,7 +115,7 @@ constexpr int defaults() {
 CHECK(defaults() == 43);
 #endif
 
-#if __cplusplus >= 202002L
+#if CTC_STANDARD > 201703L
 static_assert(std::ranges::contiguous_range<V> &&
               std::random_access_iterator<V::reverse_iterator> &&
               std::three_way_comparable<V>);

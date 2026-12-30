@@ -67,7 +67,7 @@ static bool keeps_only_what_lives() {
 }
 CHECK_RUNNING(keeps_only_what_lives());
 
-#if __cplusplus >= 202002L
+#if CTC_STANDARD > 201703L
 static_assert(same_argument<S{1, 2}, S{2, 1}>);
 static_assert(ctc::shrunk<S{1, 2}>().capacity() == 2);
 #endif
