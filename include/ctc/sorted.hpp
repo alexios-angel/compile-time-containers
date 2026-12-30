@@ -144,12 +144,10 @@ struct sorted
     const auto &all = elements_.places_.items;
     size_t at = 0;
     for (size_t rest = elements_.size_; rest > 0; rest /= 2) {
-      if (CTC_GUESSED(
-              Behind ? !compare(wanted, this->key_of_(all[at + (rest / 2)]))
-                     : compare(this->key_of_(all[at + (rest / 2)]), wanted))) {
-        at += (rest / 2) + 1;
-        --rest; // the one in the middle
-      }
+      at += CTC_UNFORESEEN(
+          Behind ? !compare(wanted, this->key_of_(all[at + (rest / 2)]))
+                 : compare(this->key_of_(all[at + (rest / 2)]), wanted),
+          rest - (rest / 2));
     }
     return at;
   }

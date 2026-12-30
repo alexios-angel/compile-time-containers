@@ -124,6 +124,20 @@ extern "C" __declspec(noreturn) void __fastfail(unsigned int);
 #define CTC_GUESSED(...) (__VA_ARGS__)
 #endif
 
+/// The number if the condition holds, and otherwise 0, without a branch: the
+/// processor would guess an answer that nobody can foresee, and be wrong half
+/// of the time. Clang has to be told so, which it can't take while compiling.
+/// GCC makes a branch of a choice before version 16, but none of a product.
+#ifdef __clang__
+#define CTC_UNFORESEEN(holds, number)                                          \
+  (__builtin_is_constant_evaluated()                                           \
+       ? ((holds) ? (number) : 0)                                              \
+       : (__builtin_unpredictable(holds) ? (number) : 0))
+#else
+#define CTC_UNFORESEEN(holds, number)                                          \
+  (static_cast<::ctc::size_t>(holds) * (number))
+#endif
+
 /// Ends the program or the compilation if the caller broke a promise. A
 /// function would take five times as many steps while compiling.
 #define CTC_REQUIRE(holds, otherwise)                                          \
@@ -3721,12 +3735,10 @@ struct sorted
     const auto &all = elements_.places_.items;
     size_t at = 0;
     for (size_t rest = elements_.size_; rest > 0; rest /= 2) {
-      if (CTC_GUESSED(
-              Behind ? !compare(wanted, this->key_of_(all[at + (rest / 2)]))
-                     : compare(this->key_of_(all[at + (rest / 2)]), wanted))) {
-        at += (rest / 2) + 1;
-        --rest; // the one in the middle
-      }
+      at += CTC_UNFORESEEN(
+          Behind ? !compare(wanted, this->key_of_(all[at + (rest / 2)]))
+                 : compare(this->key_of_(all[at + (rest / 2)]), wanted),
+          rest - (rest / 2));
     }
     return at;
   }
