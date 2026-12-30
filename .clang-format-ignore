@@ -2,5 +2,3 @@
 single-header/*
 tests/cxx20/*
 
-# Older than this format. Each leaves the list when it is next rewritten.
-examples/config.cpp

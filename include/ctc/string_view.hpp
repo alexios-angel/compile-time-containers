@@ -54,6 +54,7 @@ template <class Self, class CharT, class Base> struct questions : Base {
   using view_type = basic_string_view<CharT>;
   static constexpr size_t npos = static_cast<size_t>(-1);
 
+  /// This text as a string_view, which only looks at it.
   constexpr view_type view() const noexcept {
     return {this->me().data(), this->me().size()};
   }
@@ -96,15 +97,18 @@ template <class Self, class CharT, class Base> struct questions : Base {
     return difference(substr(from, count), view_of<CharT>(text, part...));
   }
 
+  /// Whether this text begins with another one.
   constexpr bool starts_with(const wanted<CharT> &start) const noexcept {
     return start.text.size() <= length() &&
            same_bytes(this->me().data(), start.text.data(), start.text.size());
   }
+  /// Whether this text ends with another one.
   constexpr bool ends_with(const wanted<CharT> &end) const noexcept {
     return end.text.size() <= length() &&
            same_bytes(this->me().data() + (length() - end.text.size()),
                       end.text.data(), end.text.size());
   }
+  /// Whether a text or a letter is somewhere in this one.
   constexpr bool contains(const wanted<CharT> &what) const noexcept {
     return find(what) != npos;
   }

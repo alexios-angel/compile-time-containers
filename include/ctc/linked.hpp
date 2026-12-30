@@ -99,6 +99,7 @@ struct linked : linked_base<Kind, Self, T, N, Way> {
   constexpr const_iterator end() const noexcept { return {this, 0}; }
   constexpr size_t size() const noexcept { return size_; }
   [[nodiscard]] constexpr bool empty() const noexcept { return size_ == 0; }
+  /// How many elements there is room for.
   static constexpr size_t capacity() noexcept { return N; }
 
   constexpr T &front() { return item_(next_[start_]); }
@@ -108,7 +109,9 @@ struct linked : linked_base<Kind, Self, T, N, Way> {
     return item_(
         link_(start_, next_[start_], static_cast<Arguments &&>(arguments)...));
   }
+  /// Takes the first element away. There has to be one.
   constexpr void pop_front() { unlink_(start_, next_[start_]); }
+  /// Takes all elements away.
   constexpr void clear() noexcept {
     // At run time, only elements that have to be destroyed are looked at.
     if (__builtin_is_constant_evaluated() || spare_of<T> == spare::nothing) {
@@ -122,6 +125,7 @@ struct linked : linked_base<Kind, Self, T, N, Way> {
     used_ = 0;
     free_ = 0;
   }
+  /// Takes elements away at the end, or adds new ones, until there are so many.
   constexpr void resize(size_t count) {
     cut_to_(count);
     append_(count - size_);
@@ -152,11 +156,13 @@ struct linked : linked_base<Kind, Self, T, N, Way> {
     }
     return size - size_;
   }
+  /// Takes away what a function says yes to, and gives how many those were.
   template <class Condition> constexpr size_t remove_if(Condition condition) {
     const size_t before = size_;
     erase_those_(condition);
     return before - size_;
   }
+  /// Of equal elements that follow each other, only the first one stays.
   constexpr size_t unique() {
     return unique([](const T &a, const T &b) { return a == b; });
   }
@@ -192,6 +198,7 @@ struct linked : linked_base<Kind, Self, T, N, Way> {
       at = link_(at, next_[at], static_cast<T &&>(other.front()));
     }
   }
+  /// Sorts the elements. Equal ones keep their order.
   constexpr void sort() { sort(less()); }
   template <class Compare> constexpr void sort(Compare compare) {
     size_t rest = next_[start_];

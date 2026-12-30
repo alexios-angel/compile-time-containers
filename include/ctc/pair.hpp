@@ -45,6 +45,7 @@ inline constexpr bool compares_as_bytes<pair<A, B>> =
     sizeof(pair<A, B>) == sizeof(A) + sizeof(B);
 } // namespace detail
 
+/// A pair whose types are those of the arguments.
 CTC_EXPORT template <class First, class Second>
 constexpr pair<First, Second> make_pair(First first, Second second) {
   return {static_cast<First &&>(first), static_cast<Second &&>(second)};

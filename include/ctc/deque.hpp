@@ -42,6 +42,7 @@ struct deque : detail::deque_base<deque<T, N>, T, N> {
     ++this->size_;
     return this->places_.items[place];
   }
+  /// Takes the first element away. There has to be one.
   constexpr void pop_front() {
     CTC_REQUIRE(this->size_ > 0, "ctc: the container is empty");
     this->cut_front_(1);

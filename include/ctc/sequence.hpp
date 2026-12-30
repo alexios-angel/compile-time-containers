@@ -12,6 +12,7 @@ namespace detail {
 /// What follows from clear(), add_(), which makes an element behind the last
 /// one, and append_(), which adds several.
 template <class Base, class Self, class T> struct assignable : Base {
+  /// Takes these elements instead of the ones that are there.
   constexpr Self &assign(size_t count, const T &value) {
     this->me().clear();
     this->me().append_(count, value);
@@ -42,6 +43,7 @@ template <class Base, class Self, class T> struct assignable : Base {
 /// two iterators.
 template <class Kind, class Self, class T, class It, class ConstIt>
 struct sequence : assignable<reversible<Kind, Self, T, It, ConstIt>, Self, T> {
+  /// Puts an element behind the last one. There has to be room for it.
   constexpr void push_back(const T &value) {
     static_cast<Self &>(*this).add_(value);
   }

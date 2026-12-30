@@ -166,6 +166,7 @@ struct basic_string : detail::string_base<basic_string<CharT, N>, CharT, N> {
   }
   constexpr basic_string &operator=(CharT unit) { return assign(1, unit); }
 
+  /// The text with a zero behind it, for functions of C.
   constexpr const CharT *c_str() const noexcept { return this->data(); }
   /// A copy with another capacity.
   template <size_t M> constexpr basic_string<CharT, M> with_capacity() const {

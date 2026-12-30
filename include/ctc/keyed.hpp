@@ -126,6 +126,7 @@ struct keyed : Base {
     this->me().erase(found.first, found.second);
     return before - this->me().size();
   }
+  /// Whether there is an element with this key.
   template <class K = Key> constexpr bool contains(const K &key) const {
     return this->me().find(key) != this->me().end();
   }
@@ -233,6 +234,7 @@ template <class Base, class Key, class T> struct mapping : Base {
   template <class K = Key> constexpr mapped_type &operator[](K &&key) {
     return this->put_(key, static_cast<K &&>(key)).first->second;
   }
+  /// Makes a value from arguments, but only if there is none with this key.
   template <class K = Key, class... Arguments, class = only_keys<K>>
   constexpr pair<iterator, bool> try_emplace(K &&key,
                                              Arguments &&...arguments) {
@@ -247,6 +249,7 @@ template <class Base, class Key, class T> struct mapping : Base {
                static_cast<Arguments &&>(arguments)...)
         .first;
   }
+  /// Gives a key this value, whether it had one or not.
   template <class K = Key, class V = mapped_type, class = only_keys<K>>
   constexpr pair<iterator, bool> insert_or_assign(K &&key, V &&value) {
     const auto found = this->me().find(key);

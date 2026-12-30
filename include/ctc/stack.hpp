@@ -18,8 +18,10 @@ struct stack : detail::adaptor<detail::stack_kind, stack<T, N, Container>, T,
                         Container>::adaptor;
   stack() = default;
 
+  /// The element that came last.
   constexpr T &top() { return this->c.back(); }
   constexpr const T &top() const { return this->c.back(); }
+  /// Takes away the element that came last.
   constexpr void pop() { this->c.pop_back(); }
 };
 

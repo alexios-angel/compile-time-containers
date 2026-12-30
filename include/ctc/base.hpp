@@ -29,10 +29,14 @@
 #endif
 #endif
 
+// CTC_CONSTANT is a constant of any type as a template argument. Before C++20,
+// it can only be a reference to one.
 #if CTC_STANDARD > 201703L
 #define CTC_CONSTEXPR_20 constexpr
+#define CTC_CONSTANT auto
 #else
 #define CTC_CONSTEXPR_20
+#define CTC_CONSTANT const auto &
 #endif
 
 #if defined(_MSC_VER) && !defined(__clang__)
@@ -105,6 +109,7 @@ CTC_EXPORT struct less {
     return a < b;
   }
 };
+/// What std::equal_to<> is.
 CTC_EXPORT struct equal_to {
   using is_transparent = void;
   template <class A, class B>

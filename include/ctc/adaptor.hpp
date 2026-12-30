@@ -37,6 +37,7 @@ struct adaptor : comparable<Kind, Self> {
   constexpr size_t size() const noexcept { return c.size(); }
   static constexpr size_t capacity() noexcept { return Container::capacity(); }
 
+  /// Puts an element in. There has to be room for it.
   constexpr void push(const T &value) { self().emplace(value); }
   constexpr void push(T &&value) { self().emplace(static_cast<T &&>(value)); }
   template <class... Arguments>

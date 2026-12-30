@@ -25,6 +25,7 @@ struct queue : detail::adaptor<detail::queue_kind, queue<T, N, Container>, T,
   constexpr const T &front() const { return this->c.front(); }
   constexpr T &back() { return this->c.back(); }
   constexpr const T &back() const { return this->c.back(); }
+  /// Takes away the element that has waited longest.
   constexpr void pop() { this->c.pop_front(); }
 };
 
@@ -70,6 +71,7 @@ struct priority_queue
     this->push_range(static_cast<Range &&>(range));
   }
 
+  /// The largest element.
   constexpr const T &top() const { return this->c.front(); }
   template <class... Arguments>
   constexpr void emplace(Arguments &&...arguments) {
