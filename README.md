@@ -648,6 +648,12 @@ At run time everything works. So does a container that is a member of what lies 
 MSVC 14.29 also says `call of undefined function` if the first to move a `flat_map` while compiling is a `switch` in a
 template. An `if` works.
 
+#### Many searches in a constant with GCC 9
+
+GCC 9 copies a whole constant each time it reads one of its elements. For 800 searches in a `constexpr` `map` of 800, it
+takes 2.2 GB of memory, and 1.7 GB if you write the search yourself over a `std::array`. Let the function that searches
+take the container by value, not by reference, and it is 0.1 GB. Newer versions need no such care.
+
 ## For experts
 
 ### How it works
