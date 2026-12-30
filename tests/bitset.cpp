@@ -91,8 +91,12 @@ static bool reads_and_writes() {
   const bool stopped = stream.peek() == 'x' && !(stream >> third);
   std::istringstream short_one("101");
   short_one >> third;
-  return stopped && first == B(5) && second == B(3) && third == B(5) &&
-         short_one.eof() && !short_one.fail();
+  std::istringstream enough("1011");
+  ctc::bitset<4> whole;
+  enough >> whole;
+  return stopped && whole == ctc::bitset<4>(11) && !enough.eof() &&
+         first == B(5) && second == B(3) && third == B(5) && short_one.eof() &&
+         !short_one.fail();
 }
 CHECK_RUNNING(reads_and_writes());
 
