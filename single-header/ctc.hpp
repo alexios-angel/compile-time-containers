@@ -912,6 +912,21 @@ inline constexpr bool has_constant_default = false;
 template <class T>
 inline constexpr bool has_constant_default<T, when<accepts<T>({})>> = true;
 
+template <class T> inline constexpr bool is_pair = false;
+template <class A, class B> inline constexpr bool is_pair<pair<A, B>> = true;
+
+/// Whether the compiler can work out a T{}. Both parts of a pair are asked for
+/// themselves, because clang stops if a pair is asked that has a part without a
+/// default value.
+template <class T> constexpr bool has_default() {
+  if constexpr (is_pair<T>) {
+    return has_default<decltype(T::first)>() &&
+           has_default<decltype(T::second)>();
+  } else {
+    return has_constant_default<T>;
+  }
+}
+
 template <size_t Size> struct zeros {
   unsigned char all[Size]{};
 };
@@ -933,7 +948,7 @@ template <class T> inline constexpr bool has_constant_zero = false;
 template <class T> constexpr spare choose_spare() {
   if constexpr (!CTC_IS_TRIVIALLY_DESTRUCTIBLE(T)) {
     return spare::nothing;
-  } else if constexpr (__is_assignable(T &, T) && has_constant_default<T>) {
+  } else if constexpr (__is_assignable(T &, T) && has_default<T>()) {
     return spare::value;
   } else if constexpr (__is_trivially_copyable(T) && __is_constructible(T, T)) {
     return __is_assignable(T &, T) && has_constant_zero<T> ? spare::zero
@@ -961,9 +976,8 @@ inline constexpr bool filled_while_compiling = false;
 template <class T, size_t M>
 inline constexpr bool filled_while_compiling<
     T, M,
-    when<(M <= 5000) &&
-         spare_of<T> == spare::nothing &&__is_assignable(T &, T) &&
-         has_constant_default<T>>> = true;
+    when<(M <= 5000) && __is_assignable(T &, T) &&
+         spare_of<T> == spare::nothing && has_default<T>()>> = true;
 #endif
 
 /// Memory for elements. All members are public, because only then a container
@@ -1025,9 +1039,6 @@ template <class T, size_t N> struct places<T, N, spare::nothing> {
     return places();
   }
 };
-
-template <class T> inline constexpr bool is_pair = false;
-template <class A, class B> inline constexpr bool is_pair<pair<A, B>> = true;
 
 template <class T, class First, class... Rest>
 constexpr T make_parts(First &&first, Rest &&...rest);
