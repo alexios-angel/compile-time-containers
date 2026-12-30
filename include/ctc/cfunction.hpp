@@ -171,7 +171,8 @@ private:
       }
     }
     CTC_CONSTEXPR_20 void copy_to(cfunction &other) const override {
-      other.hold(static_cast<F>(whole(*this).function));
+      F copy(whole(*this).function); // a cast to F may stay an lvalue in MSVC
+      other.hold(static_cast<F &&>(copy));
     }
     CTC_CONSTEXPR_20 void move_to(cfunction &other) noexcept override {
       other.hold(static_cast<F &&>(whole(*this).function));

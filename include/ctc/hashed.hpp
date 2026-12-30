@@ -334,8 +334,9 @@ struct CTC_EMPTY_BASES hashed
   }
   template <class K> constexpr size_t bucket_of_(const K &key) const {
     if constexpr (hashes) {
+      // Without /permissive-, MSVC finds the bare name in both bases.
       return buckets<N, hashes>::of_(
-          static_cast<size_t>(function_of<hasher, 0>::get_()(key)));
+          static_cast<size_t>(detail::function_of<hasher, 0>::get_()(key)));
     } else {
       return 0;
     }

@@ -3407,7 +3407,8 @@ private:
       }
     }
     CTC_CONSTEXPR_20 void copy_to(cfunction &other) const override {
-      other.hold(static_cast<F>(whole(*this).function));
+      F copy(whole(*this).function); // a cast to F may stay an lvalue in MSVC
+      other.hold(static_cast<F &&>(copy));
     }
     CTC_CONSTEXPR_20 void move_to(cfunction &other) noexcept override {
       other.hold(static_cast<F &&>(whole(*this).function));
@@ -6461,8 +6462,9 @@ struct CTC_EMPTY_BASES hashed
   }
   template <class K> constexpr size_t bucket_of_(const K &key) const {
     if constexpr (hashes) {
+      // Without /permissive-, MSVC finds the bare name in both bases.
       return buckets<N, hashes>::of_(
-          static_cast<size_t>(function_of<hasher, 0>::get_()(key)));
+          static_cast<size_t>(detail::function_of<hasher, 0>::get_()(key)));
     } else {
       return 0;
     }
