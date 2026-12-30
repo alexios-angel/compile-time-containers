@@ -40,17 +40,19 @@ template <class A, class B> constexpr bool equal(const A &a, const B &b) {
 
 template <class A, class B> constexpr bool less_than(const A &a, const B &b) {
   auto other = b.begin();
-  const auto upto = b.end();
-  for (const auto &element : a) {
-    if (other == upto || *other < element) {
-      return false;
-    }
-    if (element < *other) {
+  auto one = a.begin();
+  for (size_t both = a.size() < b.size() ? a.size() : b.size(); both > 0;
+       --both) {
+    if (*one < *other) {
       return true;
     }
+    if (*other < *one) {
+      return false;
+    }
+    ++one;
     ++other;
   }
-  return other != upto;
+  return a.size() < b.size();
 }
 
 #if CTC_STANDARD > 201703L
@@ -59,21 +61,17 @@ template <class A, class B> constexpr bool less_than(const A &a, const B &b) {
 template <class A, class B>
 constexpr auto three_way(const A &a, const B &b)
     -> decltype(*a.begin() <=> *b.begin()) {
-  using number =
-      choose<sizeof(A) != 0, int,
-             A>; // an int that the compiler doesn't look at before this is used
   auto other = b.begin();
-  const auto upto = b.end();
-  for (const auto &element : a) {
-    if (other == upto) {
-      return number(1) <=> number(0);
-    }
-    if (const auto order = element <=> *other; order != 0) {
+  auto one = a.begin();
+  for (size_t both = a.size() < b.size() ? a.size() : b.size(); both > 0;
+       --both) {
+    if (const auto order = *one <=> *other; order != 0) {
       return order;
     }
+    ++one;
     ++other;
   }
-  return number(other == upto) <=> number(1);
+  return a.size() <=> b.size();
 }
 #endif
 

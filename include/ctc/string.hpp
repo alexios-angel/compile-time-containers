@@ -316,8 +316,10 @@ private:
     const size_t before = this->size_, size = before - count + by.size();
     CTC_REQUIRE(by.size() <= N - (before - count),
                 "ctc: more letters than the capacity");
-    detail::slide(this->places_.items, at + by.size(), at + count,
-                  before - count - at);
+    if (by.size() != count) {
+      detail::slide(this->places_.items, at + by.size(), at + count,
+                    before - count - at);
+    }
     detail::copy_to(this->places_.items, at, by.data(), by.size());
     detail::vacate(this->places_.items, size, before);
     this->end_at_(size);
