@@ -2373,47 +2373,8 @@ CTC_EXPORT using u32string_view = basic_string_view<char32_t>;
 CTC_EXPORT using u8string_view = basic_string_view<char8_t>;
 #endif
 
-} // namespace ctc
-
-#endif
-
-namespace ctc {
-
-CTC_EXPORT template <class CharT, size_t N> struct basic_string;
-
 namespace detail {
-struct string_kind;
-template <class Self, class CharT, size_t N>
-using string_base = texts::questions<
-    Self, CharT, owned<row<string_kind, Self, CharT, N, shape::text>, CharT>>;
-
 namespace texts {
-
-/// How many letters another part of a sum can have. Nobody knows that of a
-/// view, so that its letters have to fit.
-template <class CharT, class Part> inline constexpr size_t most_letters = 0;
-template <class CharT> inline constexpr size_t most_letters<CharT, CharT> = 1;
-template <class CharT, size_t M>
-inline constexpr size_t most_letters<CharT, CharT[M]> = M - 1;
-template <class CharT, size_t N>
-inline constexpr size_t most_letters<CharT, basic_string<CharT, N>> = N;
-
-template <class CharT, class Part>
-using only_parts =
-    when<is_same<Part, CharT> || is_same<letter_of<Part>, CharT>>;
-template <class CharT, class Place>
-using only_places =
-    when<is_same<Place, CharT *> || is_same<Place, const CharT *>>;
-
-/// Letters are given as a text, a part of a text, a pointer and a number, a
-/// letter, a number and a letter, or two iterators.
-template <class CharT, class First>
-using only_letters = when<is_same<letter_of<First>, CharT> ||
-                          is_whole_number<First> || can_step<First>>;
-/// Whether they lie side by side already, so that a view of them is enough.
-template <class CharT, class First, class... Rest>
-inline constexpr bool are_a_text =
-    is_same<letter_of<First>, CharT> && (is_whole_number<Rest> && ...);
 
 /// The value of a digit in a system with more than ten of them.
 template <class CharT> constexpr int digit_of(CharT unit) {
@@ -2477,6 +2438,51 @@ constexpr Number read_number(basic_string_view<CharT> text, size_t *read,
   }
   return static_cast<Number>(negative ? 0 - value : value);
 }
+
+} // namespace texts
+} // namespace detail
+
+} // namespace ctc
+
+#endif
+
+namespace ctc {
+
+CTC_EXPORT template <class CharT, size_t N> struct basic_string;
+
+namespace detail {
+struct string_kind;
+template <class Self, class CharT, size_t N>
+using string_base = texts::questions<
+    Self, CharT, owned<row<string_kind, Self, CharT, N, shape::text>, CharT>>;
+
+namespace texts {
+
+/// How many letters another part of a sum can have. Nobody knows that of a
+/// view, so that its letters have to fit.
+template <class CharT, class Part> inline constexpr size_t most_letters = 0;
+template <class CharT> inline constexpr size_t most_letters<CharT, CharT> = 1;
+template <class CharT, size_t M>
+inline constexpr size_t most_letters<CharT, CharT[M]> = M - 1;
+template <class CharT, size_t N>
+inline constexpr size_t most_letters<CharT, basic_string<CharT, N>> = N;
+
+template <class CharT, class Part>
+using only_parts =
+    when<is_same<Part, CharT> || is_same<letter_of<Part>, CharT>>;
+template <class CharT, class Place>
+using only_places =
+    when<is_same<Place, CharT *> || is_same<Place, const CharT *>>;
+
+/// Letters are given as a text, a part of a text, a pointer and a number, a
+/// letter, a number and a letter, or two iterators.
+template <class CharT, class First>
+using only_letters = when<is_same<letter_of<First>, CharT> ||
+                          is_whole_number<First> || can_step<First>>;
+/// Whether they lie side by side already, so that a view of them is enough.
+template <class CharT, class First, class... Rest>
+inline constexpr bool are_a_text =
+    is_same<letter_of<First>, CharT> && (is_whole_number<Rest> && ...);
 
 } // namespace texts
 } // namespace detail

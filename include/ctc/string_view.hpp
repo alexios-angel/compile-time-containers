@@ -383,6 +383,75 @@ CTC_EXPORT using u32string_view = basic_string_view<char32_t>;
 CTC_EXPORT using u8string_view = basic_string_view<char8_t>;
 #endif
 
+namespace detail {
+namespace texts {
+
+/// The value of a digit in a system with more than ten of them.
+template <class CharT> constexpr int digit_of(CharT unit) {
+  if (unit >= CharT('0') && unit <= CharT('9')) {
+    return static_cast<int>(unit - CharT('0'));
+  }
+  if (unit >= CharT('a') && unit <= CharT('z')) {
+    return static_cast<int>(unit - CharT('a')) + 10;
+  }
+  if (unit >= CharT('A') && unit <= CharT('Z')) {
+    return static_cast<int>(unit - CharT('A')) + 10;
+  }
+  return 99;
+}
+
+/// Takes 0x from the beginning of a text if the system allows it and a digit
+/// follows, and finds out which system is meant if nobody has said so.
+template <class CharT>
+constexpr void read_system(basic_string_view<CharT> &text, int &base) {
+  const bool zero = text.starts_with(CharT('0'));
+  if ((base == 0 || base == 16) && zero && text.size() > 2 &&
+      digit_of(text[1]) == digit_of('x') && digit_of(text[2]) < 16) {
+    text.remove_prefix(2);
+    base = 16;
+  }
+  if (base == 0) {
+    base = zero ? 8 : 10;
+  }
+}
+
+/// The whole number at the beginning of a text, as std::stoi() and its
+/// relatives read it.
+template <class Number, class CharT>
+constexpr Number read_number(basic_string_view<CharT> text, size_t *read,
+                             int base) {
+  constexpr bool has_sign = static_cast<Number>(-1) < static_cast<Number>(1);
+  const size_t size = text.size();
+  while (!text.empty() && is_blank(text.front())) {
+    text.remove_prefix(1);
+  }
+  const bool negative = text.starts_with(CharT('-'));
+  if (negative || text.starts_with(CharT('+'))) {
+    text.remove_prefix(1);
+  }
+  read_system(text, base);
+  CTC_REQUIRE(!text.empty() && digit_of(text.front()) < base,
+              "ctc: there is no number at the start of this text");
+  const unsigned long long most =
+      (~0ULL >> (64 - (8 * sizeof(Number)) + (has_sign ? 1 : 0))) +
+      (has_sign && negative ? 1 : 0);
+  unsigned long long value = 0;
+  for (; !text.empty() && digit_of(text.front()) < base;
+       text.remove_prefix(1)) {
+    const auto digit = static_cast<unsigned long long>(digit_of(text.front()));
+    CTC_REQUIRE(value <= (most - digit) / static_cast<unsigned long long>(base),
+                "ctc: this number is too large for its type");
+    value = (value * static_cast<unsigned long long>(base)) + digit;
+  }
+  if (read != nullptr) {
+    *read = size - text.size();
+  }
+  return static_cast<Number>(negative ? 0 - value : value);
+}
+
+} // namespace texts
+} // namespace detail
+
 } // namespace ctc
 
 #endif
