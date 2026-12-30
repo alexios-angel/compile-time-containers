@@ -1,48 +1,11 @@
 #ifndef CTC__UTILITY__HPP
 #define CTC__UTILITY__HPP
 
-#ifndef CTC_IN_A_MODULE
-#include <cstddef>
-#include <cstdlib>
-#endif
-
-#ifdef CTC_IN_A_MODULE
-#define CTC_EXPORT export
-#else
-#define CTC_EXPORT
-#endif
+#include "base.hpp"
 
 namespace ctc {
 
-using std::size_t;
-
-// transparent, stateless functors: the associative containers default
-// to these and construct them on use instead of storing them (a
-// stored comparator would be one more member in every NTTP)
-CTC_EXPORT struct less {
-	using is_transparent = void;
-	template <typename A, typename B> constexpr bool operator()(const A & a, const B & b) const {
-		return a < b;
-	}
-};
-
-CTC_EXPORT struct equal_to {
-	using is_transparent = void;
-	template <typename A, typename B> constexpr bool operator()(const A & a, const B & b) const {
-		return a == b;
-	}
-};
-
 namespace detail {
-
-// The precondition trap. Calling a non-constexpr function is not a
-// constant expression, so inside constant evaluation a violated
-// precondition fails the compilation - with this function's name and
-// its string argument visible in the constexpr backtrace. At runtime
-// it aborts (the library is exception-free).
-[[noreturn]] inline void precondition_violated(const char *) noexcept {
-	std::abort();
-}
 
 // binary search over the sorted containers' storage. KeyOf projects an
 // element to its key (identity for sets, .first for maps).
