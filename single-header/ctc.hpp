@@ -850,7 +850,7 @@ private:
     if constexpr (sizeof(holder<F>) <= sizeof(room_) &&
                   alignof(holder<F>) <= alignof(void *) &&
                   noexcept(::new (CTC_AT(room_))
-                               F(static_cast<F &&>(function)))) {
+                               F{static_cast<F &&>(function)})) {
       if (!__builtin_is_constant_evaluated()) {
         function_ =
             ::new (CTC_AT(room_)) holder<F>(static_cast<F &&>(function));
