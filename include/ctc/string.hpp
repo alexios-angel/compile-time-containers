@@ -12,7 +12,7 @@ namespace detail {
 struct string_kind;
 template <class Self, class CharT, size_t N>
 using string_base = texts::questions<
-    Self, CharT, owned<row<string_kind, Self, CharT, N, shape::text>, CharT>>;
+    CharT, owned<row<string_kind, Self, CharT, N, shape::text>, CharT>>;
 
 namespace texts {
 

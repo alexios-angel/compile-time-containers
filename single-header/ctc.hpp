@@ -1400,12 +1400,6 @@ template <class Base, class T> struct with_front : Base {
   }
 };
 
-/// For elements that lie side by side.
-template <class Base, class T> struct with_data : Base {
-  constexpr T *data() noexcept { return this->me().places_.items; }
-  constexpr const T *data() const noexcept { return this->me().places_.items; }
-};
-
 /// The constructors of all sequences. They fill a container that is complete
 /// already, so that its elements are destroyed when one of them throws.
 template <class Core> struct constructors : Core {
@@ -1517,7 +1511,7 @@ using row_base = choose<
         sequence<Kind, Self, T, ring_iterator<row<Kind, Self, T, N, Shape>, T>,
                  ring_iterator<const row<Kind, Self, T, N, Shape>, const T>>,
         T>,
-    with_data<sequence<Kind, Self, T, T *, const T *>, T>>;
+    sequence<Kind, Self, T, T *, const T *>>;
 
 /// Elements side by side: what vector, inplace_vector, string and deque are
 /// made of. A ring has one more place than it has elements, so that its begin
@@ -1562,6 +1556,17 @@ struct CTC_EMPTY_BASES row : row_base<Kind, Self, T, N, Shape>,
     } else {
       return places_.items + size_;
     }
+  }
+  /// Only for elements that lie side by side. It is here and not in a base,
+  /// because while compiling, MSVC doesn't find the way from there if the
+  /// container is an element of an array, and comparisons of texts need it.
+  template <shape S = Shape, class = when<S != shape::ring>>
+  constexpr T *data() noexcept {
+    return places_.items;
+  }
+  template <shape S = Shape, class = when<S != shape::ring>>
+  constexpr const T *data() const noexcept {
+    return places_.items;
   }
   constexpr size_t size() const noexcept { return size_; }
   [[nodiscard]] constexpr bool empty() const noexcept { return size_ == 0; }
@@ -2075,32 +2080,30 @@ template <class CharT> struct wanted {
   wanted &operator=(const wanted &) = delete;
 };
 
-/// All questions that a text answers. Self has data() and size(), and Base is
-/// what it derives from.
-template <class Self, class CharT, class Base> struct questions : Base {
-  using Base::Base;
+/// All questions that a text answers. Base has data() and size().
+template <class CharT, class Base> struct questions : Base {
   using view_type = basic_string_view<CharT>;
   static constexpr size_t npos = static_cast<size_t>(-1);
 
   /// This text as a string_view, which only looks at it.
   constexpr view_type view() const noexcept {
-    return {this->me().data(), this->me().size()};
+    return {this->data(), this->size()};
   }
   /// To std::basic_string_view with any traits. That is found by its shape, so
   /// that its header isn't needed here.
   template <template <class, class> class View, class Traits,
             class = decltype(some<View<CharT, Traits> &>().remove_prefix(0))>
   constexpr operator View<CharT, Traits>() const noexcept {
-    return View<CharT, Traits>(this->me().data(), this->me().size());
+    return View<CharT, Traits>(this->data(), this->size());
   }
 
-  constexpr size_t length() const noexcept { return this->me().size(); }
+  constexpr size_t length() const noexcept { return this->size(); }
   /// A part of the text. It is a view, so the text has to live longer than it.
   constexpr view_type substr(size_t from = 0, size_t count = npos) const {
-    const size_t size = this->me().size();
+    const size_t size = this->size();
     CTC_REQUIRE(from <= size, "ctc: the text ends in front of this position");
     return {
-        this->me().data() + from,
+        this->data() + from,
         count < size - from ? count : size - from,
     };
   }
@@ -2130,12 +2133,12 @@ template <class Self, class CharT, class Base> struct questions : Base {
   /// Whether this text begins with another one.
   constexpr bool starts_with(const wanted<CharT> &start) const noexcept {
     return start.text.size() <= length() &&
-           same_bytes(this->me().data(), start.text.data(), start.text.size());
+           same_bytes(this->data(), start.text.data(), start.text.size());
   }
   /// Whether this text ends with another one.
   constexpr bool ends_with(const wanted<CharT> &end) const noexcept {
     return end.text.size() <= length() &&
-           same_bytes(this->me().data() + (length() - end.text.size()),
+           same_bytes(this->data() + (length() - end.text.size()),
                       end.text.data(), end.text.size());
   }
   /// Whether a text or a letter is somewhere in this one.
@@ -2154,7 +2157,7 @@ template <class Self, class CharT, class Base> struct questions : Base {
         return npos;
       }
       if (size == 1 ||
-          same_bytes(this->me().data() + from, what.text.data(), size)) {
+          same_bytes(this->data() + from, what.text.data(), size)) {
         return from;
       }
     }
@@ -2170,7 +2173,7 @@ template <class Self, class CharT, class Base> struct questions : Base {
     if (size == 0) {
       return last;
     }
-    const CharT *const data = this->me().data();
+    const CharT *const data = this->data();
     for (size_t at = last + 1; at > 0; --at) {
       if (data[at - 1] == what.text.data()[0] &&
           same_bytes(data + (at - 1), what.text.data(), size)) {
@@ -2248,7 +2251,7 @@ private:
     return 0;
   }
   constexpr size_t next_letter(CharT unit, size_t from) const {
-    const CharT *const here = this->me().data();
+    const CharT *const here = this->data();
 #if defined(__GNUC__) || defined(__clang__)
     if constexpr (is_narrow<CharT>) {
       if (!__builtin_is_constant_evaluated() && from < length()) {
@@ -2276,7 +2279,7 @@ private:
   /// The first letter that is in a set, or the first one that isn't.
   constexpr size_t first_with(view_type set, size_t from, bool in) const {
     for (; from < length(); ++from) {
-      if (is_in(set, this->me().data()[from]) == in) {
+      if (is_in(set, this->data()[from]) == in) {
         return from;
       }
     }
@@ -2284,13 +2287,29 @@ private:
   }
   constexpr size_t last_with(view_type set, size_t from, bool in) const {
     for (size_t at = from < length() ? from + 1 : length(); at > 0; --at) {
-      if (is_in(set, this->me().data()[at - 1]) == in) {
+      if (is_in(set, this->data()[at - 1]) == in) {
         return at - 1;
       }
     }
     return npos;
   }
 };
+
+/// Letters that are somewhere else, which is all that a view has.
+template <class CharT, class Base> struct letters_elsewhere : Base {
+  const CharT *data_ = nullptr;
+  size_t size_ = 0;
+  constexpr const CharT *data() const noexcept { return data_; }
+  constexpr size_t size() const noexcept { return size_; }
+  constexpr const CharT *begin() const noexcept { return data_; }
+  constexpr const CharT *end() const noexcept { return data_ + size_; }
+};
+template <class CharT>
+using view_base =
+    questions<CharT,
+              letters_elsewhere<
+                  CharT, reversible<string_view_kind, basic_string_view<CharT>,
+                                    CharT, const CharT *>>>;
 
 /// The type of the letters of two texts that can be compared.
 template <class A, class B>
@@ -2358,44 +2377,36 @@ auto operator<<(Stream &out, const Text &text)
 /// one. It becomes a std::basic_string_view by itself where one is needed. The
 /// other way has to be written.
 CTC_EXPORT template <class CharT>
-struct basic_string_view
-    : detail::texts::questions<
-          basic_string_view<CharT>, CharT,
-          detail::reversible<detail::string_view_kind, basic_string_view<CharT>,
-                             CharT, const CharT *>> {
-  const CharT *data_ = nullptr;
-  size_t size_ = 0;
+struct basic_string_view : detail::texts::view_base<CharT> {
+  using base = detail::texts::view_base<CharT>;
 
   constexpr basic_string_view() = default;
   constexpr basic_string_view(const CharT *text, size_t size) noexcept
-      : data_(text), size_(size) {}
+      : base{{{}, text, size}} {}
   constexpr basic_string_view(const CharT *text)
-      : data_(text), size_(detail::texts::length_of(text)) {}
+      : base{{{}, text, detail::texts::length_of(text)}} {}
   template <class End, class = detail::when<!detail::is_whole_number<End>>>
   constexpr basic_string_view(const CharT *from, End upto)
-      : data_(from), size_(static_cast<size_t>(upto - from)) {}
+      : base{{{}, from, static_cast<size_t>(upto - from)}} {}
   template <class Text, class = detail::texts::only_sized_texts<CharT, Text>>
   constexpr explicit basic_string_view(const Text &text)
-      : data_(text.data()), size_(text.size()) {}
+      : base{{{}, text.data(), text.size()}} {}
 
-  constexpr const CharT *data() const noexcept { return data_; }
-  constexpr size_t size() const noexcept { return size_; }
-  constexpr const CharT *begin() const noexcept { return data_; }
-  constexpr const CharT *end() const noexcept { return data_ + size_; }
   static constexpr size_t max_size() noexcept {
     return static_cast<size_t>(-1) / sizeof(CharT) / 2;
   }
   constexpr const CharT &operator[](size_t index) const {
-    CTC_REQUIRE(index < size_, "ctc: there is no element with this index");
-    return data_[index];
+    CTC_REQUIRE(index < this->size_,
+                "ctc: there is no element with this index");
+    return this->data_[index];
   }
   constexpr const CharT &at(size_t index) const { return (*this)[index]; }
   constexpr const CharT &front() const { return (*this)[0]; }
-  constexpr const CharT &back() const { return (*this)[size_ - 1]; }
+  constexpr const CharT &back() const { return (*this)[this->size_ - 1]; }
   constexpr void remove_prefix(size_t count) { *this = this->substr(count); }
   constexpr void remove_suffix(size_t count) {
-    CTC_REQUIRE(count <= size_, "ctc: the text is shorter than this");
-    size_ -= count;
+    CTC_REQUIRE(count <= this->size_, "ctc: the text is shorter than this");
+    this->size_ -= count;
   }
 };
 
@@ -2495,7 +2506,7 @@ namespace detail {
 struct string_kind;
 template <class Self, class CharT, size_t N>
 using string_base = texts::questions<
-    Self, CharT, owned<row<string_kind, Self, CharT, N, shape::text>, CharT>>;
+    CharT, owned<row<string_kind, Self, CharT, N, shape::text>, CharT>>;
 
 namespace texts {
 

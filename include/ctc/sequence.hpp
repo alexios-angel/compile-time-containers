@@ -82,12 +82,6 @@ template <class Base, class T> struct with_front : Base {
   }
 };
 
-/// For elements that lie side by side.
-template <class Base, class T> struct with_data : Base {
-  constexpr T *data() noexcept { return this->me().places_.items; }
-  constexpr const T *data() const noexcept { return this->me().places_.items; }
-};
-
 /// The constructors of all sequences. They fill a container that is complete
 /// already, so that its elements are destroyed when one of them throws.
 template <class Core> struct constructors : Core {

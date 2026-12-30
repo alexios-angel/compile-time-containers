@@ -75,7 +75,7 @@ using row_base = choose<
         sequence<Kind, Self, T, ring_iterator<row<Kind, Self, T, N, Shape>, T>,
                  ring_iterator<const row<Kind, Self, T, N, Shape>, const T>>,
         T>,
-    with_data<sequence<Kind, Self, T, T *, const T *>, T>>;
+    sequence<Kind, Self, T, T *, const T *>>;
 
 /// Elements side by side: what vector, inplace_vector, string and deque are
 /// made of. A ring has one more place than it has elements, so that its begin
@@ -120,6 +120,17 @@ struct CTC_EMPTY_BASES row : row_base<Kind, Self, T, N, Shape>,
     } else {
       return places_.items + size_;
     }
+  }
+  /// Only for elements that lie side by side. It is here and not in a base,
+  /// because while compiling, MSVC doesn't find the way from there if the
+  /// container is an element of an array, and comparisons of texts need it.
+  template <shape S = Shape, class = when<S != shape::ring>>
+  constexpr T *data() noexcept {
+    return places_.items;
+  }
+  template <shape S = Shape, class = when<S != shape::ring>>
+  constexpr const T *data() const noexcept {
+    return places_.items;
   }
   constexpr size_t size() const noexcept { return size_; }
   [[nodiscard]] constexpr bool empty() const noexcept { return size_ == 0; }
