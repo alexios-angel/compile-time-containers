@@ -176,7 +176,11 @@ struct keyed : Base {
   /// already.
   template <class Other> constexpr void merge(Other &&other) {
     for (auto it = other.cbegin(); it != other.cend();) {
-      if (!Several && contains(bare<Other>::key_of_(*it))) {
+      bool stays = false;
+      if constexpr (!Several) {
+        stays = contains(bare<Other>::key_of_(*it));
+      }
+      if (stays) {
         ++it;
       } else {
         insert(static_cast<T &&>(other.changeable_(it)));

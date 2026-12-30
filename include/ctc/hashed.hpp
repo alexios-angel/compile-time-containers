@@ -373,9 +373,11 @@ struct hashed : with_keys<hashed_base<Kind, Self, Key, T, Elements>, Self, Key,
   constexpr iterator make_at_(const spot &where, Arguments &&...arguments) {
     size_t before = elements_.prev_[0];
     size_t next = 0;
-    if (Several && where.taken) {
-      before = where.at;
-      next = elements_.next_[before];
+    if constexpr (Several) {
+      if (where.taken) {
+        before = where.at;
+        next = elements_.next_[before];
+      }
     }
     const size_t place =
         elements_.link_(before, next, static_cast<Arguments &&>(arguments)...);

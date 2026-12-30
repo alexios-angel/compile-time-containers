@@ -191,17 +191,18 @@ struct row : row_base<Kind, Self, T, N, Shape>,
   template <class... Arguments>
   constexpr void emplace_at_(size_t at, Arguments &&...arguments) {
     if (at == size_) {
-      add_(static_cast<Arguments &&>(arguments)...);
-    } else if (is_ring && at == 0 && !__builtin_is_constant_evaluated()) {
-      if constexpr (is_ring) {
-        this->me().emplace_front(static_cast<Arguments &&>(arguments)...);
-      }
-    } else {
-      T made = make<T>(static_cast<Arguments &&>(
-          arguments)...); // before the others move, as it may be made from one
-      open_(at, 1);
-      element_(at) = static_cast<T &&>(made);
+      return add_(static_cast<Arguments &&>(arguments)...);
     }
+    if constexpr (is_ring) {
+      if (at == 0 && !__builtin_is_constant_evaluated()) {
+        this->me().emplace_front(static_cast<Arguments &&>(arguments)...);
+        return;
+      }
+    }
+    T made = make<T>(static_cast<Arguments &&>(
+        arguments)...); // before the others move, as it may be made from one
+    open_(at, 1);
+    element_(at) = static_cast<T &&>(made);
   }
   /// Puts elements in front of another one, and gives the first new one.
   constexpr iterator insert(const_iterator where, size_t count,
@@ -346,9 +347,10 @@ struct row : row_base<Kind, Self, T, N, Shape>,
   constexpr void append_(size_t count, const Arguments &...arguments) {
     CTC_REQUIRE(count <= N - size_, "ctc: more elements than the capacity");
     if constexpr (at_once) {
-      if (spare_of<T> != spare::value || sizeof...(Arguments) > 0 ||
-          !__builtin_is_constant_evaluated()) {
+      if constexpr (spare_of<T> != spare::value || sizeof...(Arguments) > 0) {
         fill_with_(size_, count, make<T>(arguments...));
+      } else if (!__builtin_is_constant_evaluated()) {
+        fill_with_(size_, count, T{});
       }
       end_at_(size_ + count);
     } else {

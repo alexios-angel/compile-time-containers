@@ -306,9 +306,11 @@ constexpr bool same_elements(A a, B b, size_t count) {
 }
 template <class T>
 constexpr bool same_bytes(const T *a, const T *b, size_t count) {
-  if (compares_as_bytes<T> && !__builtin_is_constant_evaluated()) {
-    // An empty view may be a null pointer, and memcmp() must not get one.
-    return count == 0 || __builtin_memcmp(a, b, count * sizeof(T)) == 0;
+  if constexpr (compares_as_bytes<T>) {
+    if (!__builtin_is_constant_evaluated()) {
+      // An empty view may be a null pointer, and memcmp() must not get one.
+      return count == 0 || __builtin_memcmp(a, b, count * sizeof(T)) == 0;
+    }
   }
   return same_elements(a, b, count);
 }
@@ -1610,17 +1612,18 @@ struct row : row_base<Kind, Self, T, N, Shape>,
   template <class... Arguments>
   constexpr void emplace_at_(size_t at, Arguments &&...arguments) {
     if (at == size_) {
-      add_(static_cast<Arguments &&>(arguments)...);
-    } else if (is_ring && at == 0 && !__builtin_is_constant_evaluated()) {
-      if constexpr (is_ring) {
-        this->me().emplace_front(static_cast<Arguments &&>(arguments)...);
-      }
-    } else {
-      T made = make<T>(static_cast<Arguments &&>(
-          arguments)...); // before the others move, as it may be made from one
-      open_(at, 1);
-      element_(at) = static_cast<T &&>(made);
+      return add_(static_cast<Arguments &&>(arguments)...);
     }
+    if constexpr (is_ring) {
+      if (at == 0 && !__builtin_is_constant_evaluated()) {
+        this->me().emplace_front(static_cast<Arguments &&>(arguments)...);
+        return;
+      }
+    }
+    T made = make<T>(static_cast<Arguments &&>(
+        arguments)...); // before the others move, as it may be made from one
+    open_(at, 1);
+    element_(at) = static_cast<T &&>(made);
   }
   /// Puts elements in front of another one, and gives the first new one.
   constexpr iterator insert(const_iterator where, size_t count,
@@ -1765,9 +1768,10 @@ struct row : row_base<Kind, Self, T, N, Shape>,
   constexpr void append_(size_t count, const Arguments &...arguments) {
     CTC_REQUIRE(count <= N - size_, "ctc: more elements than the capacity");
     if constexpr (at_once) {
-      if (spare_of<T> != spare::value || sizeof...(Arguments) > 0 ||
-          !__builtin_is_constant_evaluated()) {
+      if constexpr (spare_of<T> != spare::value || sizeof...(Arguments) > 0) {
         fill_with_(size_, count, make<T>(arguments...));
+      } else if (!__builtin_is_constant_evaluated()) {
+        fill_with_(size_, count, T{});
       }
       end_at_(size_ + count);
     } else {
@@ -2203,8 +2207,10 @@ private:
   }
   static constexpr int first_difference(const CharT *a, const CharT *b,
                                         size_t size) {
-    if (is_narrow<CharT> && !__builtin_is_constant_evaluated()) {
-      return size == 0 ? 0 : __builtin_memcmp(a, b, size);
+    if constexpr (is_narrow<CharT>) {
+      if (!__builtin_is_constant_evaluated()) {
+        return size == 0 ? 0 : __builtin_memcmp(a, b, size);
+      }
     }
     for (; size > 0; --size, ++a, ++b) {
       if (comes_first(*a, *b)) {
@@ -3948,7 +3954,11 @@ struct keyed : Base {
   /// already.
   template <class Other> constexpr void merge(Other &&other) {
     for (auto it = other.cbegin(); it != other.cend();) {
-      if (!Several && contains(bare<Other>::key_of_(*it))) {
+      bool stays = false;
+      if constexpr (!Several) {
+        stays = contains(bare<Other>::key_of_(*it));
+      }
+      if (stays) {
         ++it;
       } else {
         insert(static_cast<T &&>(other.changeable_(it)));
@@ -6432,9 +6442,11 @@ struct hashed : with_keys<hashed_base<Kind, Self, Key, T, Elements>, Self, Key,
   constexpr iterator make_at_(const spot &where, Arguments &&...arguments) {
     size_t before = elements_.prev_[0];
     size_t next = 0;
-    if (Several && where.taken) {
-      before = where.at;
-      next = elements_.next_[before];
+    if constexpr (Several) {
+      if (where.taken) {
+        before = where.at;
+        next = elements_.next_[before];
+      }
     }
     const size_t place =
         elements_.link_(before, next, static_cast<Arguments &&>(arguments)...);
