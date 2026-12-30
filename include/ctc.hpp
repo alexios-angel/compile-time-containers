@@ -1,6 +1,8 @@
 #ifndef CTC_HPP
 #define CTC_HPP
 
+#include "ctc/base.hpp"
+#if CTC_STANDARD >= 201703L
 #include "ctc/array.hpp"
 #include "ctc/bitset.hpp"
 #include "ctc/cfunction.hpp"
@@ -22,5 +24,6 @@
 #include "ctc/unordered_map.hpp"
 #include "ctc/unordered_set.hpp"
 #include "ctc/vector.hpp"
+#endif
 
 #endif

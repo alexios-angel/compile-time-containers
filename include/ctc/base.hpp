@@ -5,11 +5,18 @@
 
 #ifdef _MSVC_LANG
 #define CTC_STANDARD _MSVC_LANG
-#elif defined(__GNUC__) && __GNUC__ < 10 && !defined(__clang__)
+#elif defined(__GNUC__) && __GNUC__ < 10 && !defined(__clang__) &&             \
+    __cplusplus > 201703L
 #define CTC_STANDARD 201703L // GCC 9 with -std=c++2a has no <=> yet
 #else
 #define CTC_STANDARD __cplusplus
 #endif
+
+// Without a flag, Visual Studio and GCC 9 and 10 take C++14. One error says
+// more than a hundred, so there is nothing else to read then.
+#if CTC_STANDARD < 201703L
+#error "ctc needs a newer C++: add -std=c++17, or /std:c++17 in Visual Studio"
+#else
 
 #ifdef CTC_IN_A_MODULE
 #define CTC_EXPORT export
@@ -270,6 +277,7 @@ inline void *operator new(ctc::size_t, ctc::detail::here where) noexcept {
   return where.place;
 }
 inline void operator delete(void *, ctc::detail::here) noexcept {}
+#endif
 #endif
 
 #endif
