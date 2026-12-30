@@ -123,6 +123,7 @@ struct row : row_base<Kind, Self, T, N, Shape>,
   }
   constexpr size_t size() const noexcept { return size_; }
   [[nodiscard]] constexpr bool empty() const noexcept { return size_ == 0; }
+  /// How many elements there is room for.
   static constexpr size_t capacity() noexcept { return N; }
   static constexpr void reserve(size_t count) {
     CTC_REQUIRE(count <= N, "ctc: more elements than the capacity");
@@ -139,6 +140,7 @@ struct row : row_base<Kind, Self, T, N, Shape>,
   }
   constexpr T &at(size_t index) { return (*this)[index]; }
   constexpr const T &at(size_t index) const { return (*this)[index]; }
+  /// The first element. There has to be one.
   constexpr T &front() {
     CTC_REQUIRE(size_ > 0, "ctc: the container is empty");
     return places_.items[this->first_];
@@ -147,19 +149,24 @@ struct row : row_base<Kind, Self, T, N, Shape>,
     CTC_REQUIRE(size_ > 0, "ctc: the container is empty");
     return places_.items[this->first_];
   }
+  /// The last element. There has to be one.
   constexpr T &back() { return (*this)[size_ - 1]; }
   constexpr const T &back() const { return (*this)[size_ - 1]; }
 
+  /// Makes the new last element from arguments.
   template <class... Arguments>
   constexpr T &emplace_back(Arguments &&...arguments) {
     add_(static_cast<Arguments &&>(arguments)...);
     return element_(size_ - 1);
   }
+  /// Takes the last element away. There has to be one.
   constexpr void pop_back() {
     CTC_REQUIRE(size_ > 0, "ctc: the container is empty");
     cut_(size_ - 1);
   }
+  /// Takes all elements away.
   constexpr void clear() noexcept { cut_(0); }
+  /// Takes elements away at the end, or adds new ones, until there are so many.
   constexpr void resize(size_t count) {
     if (count < size_) {
       return cut_(count);
@@ -196,6 +203,7 @@ struct row : row_base<Kind, Self, T, N, Shape>,
       element_(at) = static_cast<T &&>(made);
     }
   }
+  /// Puts elements in front of another one, and gives the first new one.
   constexpr iterator insert(const_iterator where, size_t count,
                             const T &value) {
     const size_t at = number_of_(where);

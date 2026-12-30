@@ -71,11 +71,14 @@ struct sorted
   constexpr iterator data() noexcept { return begin(); }
   constexpr const_iterator data() const noexcept { return begin(); }
   constexpr size_t size() const noexcept { return elements_.size_; }
+  /// How many elements there is room for.
   static constexpr size_t capacity() noexcept { return Row::capacity(); }
+  /// Takes all elements away.
   constexpr void clear() noexcept { elements_.clear(); }
   constexpr Compare key_comp() const { return this->get_(); }
   constexpr value_compare value_comp() const { return {this->get_()}; }
 
+  /// The first element whose key isn't less than this one.
   template <class K = Key> constexpr iterator lower_bound(const K &key) {
     return iterator_at_(bound_<false>(key));
   }
@@ -83,6 +86,7 @@ struct sorted
   constexpr const_iterator lower_bound(const K &key) const {
     return iterator_at_(bound_<false>(key));
   }
+  /// The first element whose key is greater than this one.
   template <class K = Key> constexpr iterator upper_bound(const K &key) {
     return iterator_at_(bound_<true>(key));
   }
@@ -90,6 +94,7 @@ struct sorted
   constexpr const_iterator upper_bound(const K &key) const {
     return iterator_at_(bound_<true>(key));
   }
+  /// Where the elements with this key begin and end.
   template <class K = Key>
   constexpr pair<iterator, iterator> equal_range(const K &key) {
     return {lower_bound(key), upper_bound(key)};
@@ -99,6 +104,8 @@ struct sorted
   equal_range(const K &key) const {
     return {lower_bound(key), upper_bound(key)};
   }
+  /// The element with this key, or end(). Keys may be of any type that can be
+  /// compared with them.
   template <class K = Key> constexpr iterator find(const K &key) {
     const spot found = spot_<K, false>(key);
     return iterator_at_(found.taken ? found.at : elements_.size_);

@@ -37,11 +37,13 @@ struct list : detail::list_with_ends<list<T, N>, T, N> {
 
   constexpr T &back() { return this->item_(this->prev_[0]); }
   constexpr const T &back() const { return this->item_(this->prev_[0]); }
+  /// Makes the new last element from arguments.
   template <class... Arguments>
   constexpr T &emplace_back(Arguments &&...arguments) {
     return this->item_(this->link_(this->prev_[0], 0,
                                    static_cast<Arguments &&>(arguments)...));
   }
+  /// Takes the last element away. There has to be one.
   constexpr void pop_back() {
     const size_t last = this->prev_[0];
     this->unlink_(this->prev_[last], last);
@@ -53,6 +55,7 @@ struct list : detail::list_with_ends<list<T, N>, T, N> {
                               static_cast<Arguments &&>(arguments)...)};
   }
   using base::insert;
+  /// Puts elements in front of another one, and gives the first new one.
   constexpr iterator insert(const_iterator where, size_t count,
                             const T &value) {
     return insert_in_front_of(where, count, value);

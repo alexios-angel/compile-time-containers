@@ -54,6 +54,7 @@ struct container : comparable<Kind, Self> {
   static constexpr size_t max_size() noexcept { return Self::capacity(); }
   constexpr ConstIt cbegin() const noexcept { return me().begin(); }
   constexpr ConstIt cend() const noexcept { return me().end(); }
+  /// Every element moves, because each container has its own inside itself.
   constexpr void swap(Self &other) noexcept(moves_quietly) {
     exchange(me(), other);
   }
@@ -154,12 +155,7 @@ CTC_EXPORT inline constexpr from_range_t from_range{};
 
 /// The same container with exactly as much room as it needs:
 /// ctc::shrunk<value>().
-#if CTC_STANDARD > 201703L
-CTC_EXPORT template <auto Container>
-#else
-CTC_EXPORT template <const auto &Container>
-#endif
-constexpr auto shrunk() {
+CTC_EXPORT template <CTC_CONSTANT Container> constexpr auto shrunk() {
   return Container.template with_capacity<Container.size()>();
 }
 

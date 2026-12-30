@@ -52,6 +52,7 @@ struct forward_list
     return {this, this->link_(where.place, this->next_[where.place],
                               static_cast<Arguments &&>(arguments)...)};
   }
+  /// Puts elements behind another one, and gives the last new one.
   constexpr iterator insert_after(const_iterator where, const T &value) {
     return emplace_after(where, value);
   }
@@ -77,6 +78,7 @@ struct forward_list
   template <class Range> constexpr void prepend_range(Range &&range) {
     this->insert_(this->start_, static_cast<Range &&>(range));
   }
+  /// Takes the element behind this one away, and gives the one that follows.
   constexpr iterator erase_after(const_iterator where) {
     this->unlink_(where.place, this->next_[where.place]);
     return {this, this->next_[where.place]};

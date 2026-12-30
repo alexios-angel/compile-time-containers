@@ -63,10 +63,14 @@ SOFTWARE.
 #endif
 #endif
 
+// CTC_CONSTANT is a constant of any type as a template argument. Before C++20,
+// it can only be a reference to one.
 #if CTC_STANDARD > 201703L
 #define CTC_CONSTEXPR_20 constexpr
+#define CTC_CONSTANT auto
 #else
 #define CTC_CONSTEXPR_20
+#define CTC_CONSTANT const auto &
 #endif
 
 #if defined(_MSC_VER) && !defined(__clang__)
@@ -139,6 +143,7 @@ CTC_EXPORT struct less {
     return a < b;
   }
 };
+/// What std::equal_to<> is.
 CTC_EXPORT struct equal_to {
   using is_transparent = void;
   template <class A, class B>
@@ -1290,6 +1295,7 @@ struct container : comparable<Kind, Self> {
   static constexpr size_t max_size() noexcept { return Self::capacity(); }
   constexpr ConstIt cbegin() const noexcept { return me().begin(); }
   constexpr ConstIt cend() const noexcept { return me().end(); }
+  /// Every element moves, because each container has its own inside itself.
   constexpr void swap(Self &other) noexcept(moves_quietly) {
     exchange(me(), other);
   }
@@ -1390,12 +1396,7 @@ CTC_EXPORT inline constexpr from_range_t from_range{};
 
 /// The same container with exactly as much room as it needs:
 /// ctc::shrunk<value>().
-#if CTC_STANDARD > 201703L
-CTC_EXPORT template <auto Container>
-#else
-CTC_EXPORT template <const auto &Container>
-#endif
-constexpr auto shrunk() {
+CTC_EXPORT template <CTC_CONSTANT Container> constexpr auto shrunk() {
   return Container.template with_capacity<Container.size()>();
 }
 
@@ -1421,6 +1422,7 @@ namespace detail {
 /// What follows from clear(), add_(), which makes an element behind the last
 /// one, and append_(), which adds several.
 template <class Base, class Self, class T> struct assignable : Base {
+  /// Takes these elements instead of the ones that are there.
   constexpr Self &assign(size_t count, const T &value) {
     this->me().clear();
     this->me().append_(count, value);
@@ -1451,6 +1453,7 @@ template <class Base, class Self, class T> struct assignable : Base {
 /// two iterators.
 template <class Kind, class Self, class T, class It, class ConstIt>
 struct sequence : assignable<reversible<Kind, Self, T, It, ConstIt>, Self, T> {
+  /// Puts an element behind the last one. There has to be room for it.
   constexpr void push_back(const T &value) {
     static_cast<Self &>(*this).add_(value);
   }
@@ -1655,6 +1658,7 @@ struct row : row_base<Kind, Self, T, N, Shape>,
   }
   constexpr size_t size() const noexcept { return size_; }
   [[nodiscard]] constexpr bool empty() const noexcept { return size_ == 0; }
+  /// How many elements there is room for.
   static constexpr size_t capacity() noexcept { return N; }
   static constexpr void reserve(size_t count) {
     CTC_REQUIRE(count <= N, "ctc: more elements than the capacity");
@@ -1671,6 +1675,7 @@ struct row : row_base<Kind, Self, T, N, Shape>,
   }
   constexpr T &at(size_t index) { return (*this)[index]; }
   constexpr const T &at(size_t index) const { return (*this)[index]; }
+  /// The first element. There has to be one.
   constexpr T &front() {
     CTC_REQUIRE(size_ > 0, "ctc: the container is empty");
     return places_.items[this->first_];
@@ -1679,19 +1684,24 @@ struct row : row_base<Kind, Self, T, N, Shape>,
     CTC_REQUIRE(size_ > 0, "ctc: the container is empty");
     return places_.items[this->first_];
   }
+  /// The last element. There has to be one.
   constexpr T &back() { return (*this)[size_ - 1]; }
   constexpr const T &back() const { return (*this)[size_ - 1]; }
 
+  /// Makes the new last element from arguments.
   template <class... Arguments>
   constexpr T &emplace_back(Arguments &&...arguments) {
     add_(static_cast<Arguments &&>(arguments)...);
     return element_(size_ - 1);
   }
+  /// Takes the last element away. There has to be one.
   constexpr void pop_back() {
     CTC_REQUIRE(size_ > 0, "ctc: the container is empty");
     cut_(size_ - 1);
   }
+  /// Takes all elements away.
   constexpr void clear() noexcept { cut_(0); }
+  /// Takes elements away at the end, or adds new ones, until there are so many.
   constexpr void resize(size_t count) {
     if (count < size_) {
       return cut_(count);
@@ -1728,6 +1738,7 @@ struct row : row_base<Kind, Self, T, N, Shape>,
       element_(at) = static_cast<T &&>(made);
     }
   }
+  /// Puts elements in front of another one, and gives the first new one.
   constexpr iterator insert(const_iterator where, size_t count,
                             const T &value) {
     const size_t at = number_of_(where);
@@ -2057,6 +2068,7 @@ struct deque : detail::deque_base<deque<T, N>, T, N> {
     ++this->size_;
     return this->places_.items[place];
   }
+  /// Takes the first element away. There has to be one.
   constexpr void pop_front() {
     CTC_REQUIRE(this->size_ > 0, "ctc: the container is empty");
     this->cut_front_(1);
@@ -2267,6 +2279,7 @@ struct linked : linked_base<Kind, Self, T, N, Way> {
   constexpr const_iterator end() const noexcept { return {this, 0}; }
   constexpr size_t size() const noexcept { return size_; }
   [[nodiscard]] constexpr bool empty() const noexcept { return size_ == 0; }
+  /// How many elements there is room for.
   static constexpr size_t capacity() noexcept { return N; }
 
   constexpr T &front() { return item_(next_[start_]); }
@@ -2276,7 +2289,9 @@ struct linked : linked_base<Kind, Self, T, N, Way> {
     return item_(
         link_(start_, next_[start_], static_cast<Arguments &&>(arguments)...));
   }
+  /// Takes the first element away. There has to be one.
   constexpr void pop_front() { unlink_(start_, next_[start_]); }
+  /// Takes all elements away.
   constexpr void clear() noexcept {
     // At run time, only elements that have to be destroyed are looked at.
     if (__builtin_is_constant_evaluated() || spare_of<T> == spare::nothing) {
@@ -2290,6 +2305,7 @@ struct linked : linked_base<Kind, Self, T, N, Way> {
     used_ = 0;
     free_ = 0;
   }
+  /// Takes elements away at the end, or adds new ones, until there are so many.
   constexpr void resize(size_t count) {
     cut_to_(count);
     append_(count - size_);
@@ -2320,11 +2336,13 @@ struct linked : linked_base<Kind, Self, T, N, Way> {
     }
     return size - size_;
   }
+  /// Takes away what a function says yes to, and gives how many those were.
   template <class Condition> constexpr size_t remove_if(Condition condition) {
     const size_t before = size_;
     erase_those_(condition);
     return before - size_;
   }
+  /// Of equal elements that follow each other, only the first one stays.
   constexpr size_t unique() {
     return unique([](const T &a, const T &b) { return a == b; });
   }
@@ -2360,6 +2378,7 @@ struct linked : linked_base<Kind, Self, T, N, Way> {
       at = link_(at, next_[at], static_cast<T &&>(other.front()));
     }
   }
+  /// Sorts the elements. Equal ones keep their order.
   constexpr void sort() { sort(less()); }
   template <class Compare> constexpr void sort(Compare compare) {
     size_t rest = next_[start_];
@@ -2629,6 +2648,7 @@ struct forward_list
     return {this, this->link_(where.place, this->next_[where.place],
                               static_cast<Arguments &&>(arguments)...)};
   }
+  /// Puts elements behind another one, and gives the last new one.
   constexpr iterator insert_after(const_iterator where, const T &value) {
     return emplace_after(where, value);
   }
@@ -2654,6 +2674,7 @@ struct forward_list
   template <class Range> constexpr void prepend_range(Range &&range) {
     this->insert_(this->start_, static_cast<Range &&>(range));
   }
+  /// Takes the element behind this one away, and gives the one that follows.
   constexpr iterator erase_after(const_iterator where) {
     this->unlink_(where.place, this->next_[where.place]);
     return {this, this->next_[where.place]};
@@ -2918,11 +2939,13 @@ struct list : detail::list_with_ends<list<T, N>, T, N> {
 
   constexpr T &back() { return this->item_(this->prev_[0]); }
   constexpr const T &back() const { return this->item_(this->prev_[0]); }
+  /// Makes the new last element from arguments.
   template <class... Arguments>
   constexpr T &emplace_back(Arguments &&...arguments) {
     return this->item_(this->link_(this->prev_[0], 0,
                                    static_cast<Arguments &&>(arguments)...));
   }
+  /// Takes the last element away. There has to be one.
   constexpr void pop_back() {
     const size_t last = this->prev_[0];
     this->unlink_(this->prev_[last], last);
@@ -2934,6 +2957,7 @@ struct list : detail::list_with_ends<list<T, N>, T, N> {
                               static_cast<Arguments &&>(arguments)...)};
   }
   using base::insert;
+  /// Puts elements in front of another one, and gives the first new one.
   constexpr iterator insert(const_iterator where, size_t count,
                             const T &value) {
     return insert_in_front_of(where, count, value);
@@ -3083,6 +3107,7 @@ inline constexpr bool compares_as_bytes<pair<A, B>> =
     sizeof(pair<A, B>) == sizeof(A) + sizeof(B);
 } // namespace detail
 
+/// A pair whose types are those of the arguments.
 CTC_EXPORT template <class First, class Second>
 constexpr pair<First, Second> make_pair(First first, Second second) {
   return {static_cast<First &&>(first), static_cast<Second &&>(second)};
@@ -3309,6 +3334,7 @@ struct keyed : Base {
     this->me().erase(found.first, found.second);
     return before - this->me().size();
   }
+  /// Whether there is an element with this key.
   template <class K = Key> constexpr bool contains(const K &key) const {
     return this->me().find(key) != this->me().end();
   }
@@ -3416,6 +3442,7 @@ template <class Base, class Key, class T> struct mapping : Base {
   template <class K = Key> constexpr mapped_type &operator[](K &&key) {
     return this->put_(key, static_cast<K &&>(key)).first->second;
   }
+  /// Makes a value from arguments, but only if there is none with this key.
   template <class K = Key, class... Arguments, class = only_keys<K>>
   constexpr pair<iterator, bool> try_emplace(K &&key,
                                              Arguments &&...arguments) {
@@ -3430,6 +3457,7 @@ template <class Base, class Key, class T> struct mapping : Base {
                static_cast<Arguments &&>(arguments)...)
         .first;
   }
+  /// Gives a key this value, whether it had one or not.
   template <class K = Key, class V = mapped_type, class = only_keys<K>>
   constexpr pair<iterator, bool> insert_or_assign(K &&key, V &&value) {
     const auto found = this->me().find(key);
@@ -3523,11 +3551,14 @@ struct sorted
   constexpr iterator data() noexcept { return begin(); }
   constexpr const_iterator data() const noexcept { return begin(); }
   constexpr size_t size() const noexcept { return elements_.size_; }
+  /// How many elements there is room for.
   static constexpr size_t capacity() noexcept { return Row::capacity(); }
+  /// Takes all elements away.
   constexpr void clear() noexcept { elements_.clear(); }
   constexpr Compare key_comp() const { return this->get_(); }
   constexpr value_compare value_comp() const { return {this->get_()}; }
 
+  /// The first element whose key isn't less than this one.
   template <class K = Key> constexpr iterator lower_bound(const K &key) {
     return iterator_at_(bound_<false>(key));
   }
@@ -3535,6 +3566,7 @@ struct sorted
   constexpr const_iterator lower_bound(const K &key) const {
     return iterator_at_(bound_<false>(key));
   }
+  /// The first element whose key is greater than this one.
   template <class K = Key> constexpr iterator upper_bound(const K &key) {
     return iterator_at_(bound_<true>(key));
   }
@@ -3542,6 +3574,7 @@ struct sorted
   constexpr const_iterator upper_bound(const K &key) const {
     return iterator_at_(bound_<true>(key));
   }
+  /// Where the elements with this key begin and end.
   template <class K = Key>
   constexpr pair<iterator, iterator> equal_range(const K &key) {
     return {lower_bound(key), upper_bound(key)};
@@ -3551,6 +3584,8 @@ struct sorted
   equal_range(const K &key) const {
     return {lower_bound(key), upper_bound(key)};
   }
+  /// The element with this key, or end(). Keys may be of any type that can be
+  /// compared with them.
   template <class K = Key> constexpr iterator find(const K &key) {
     const spot found = spot_<K, false>(key);
     return iterator_at_(found.taken ? found.at : elements_.size_);
@@ -3791,6 +3826,7 @@ struct adaptor : comparable<Kind, Self> {
   constexpr size_t size() const noexcept { return c.size(); }
   static constexpr size_t capacity() noexcept { return Container::capacity(); }
 
+  /// Puts an element in. There has to be room for it.
   constexpr void push(const T &value) { self().emplace(value); }
   constexpr void push(T &&value) { self().emplace(static_cast<T &&>(value)); }
   template <class... Arguments>
@@ -3834,6 +3870,7 @@ struct queue : detail::adaptor<detail::queue_kind, queue<T, N, Container>, T,
   constexpr const T &front() const { return this->c.front(); }
   constexpr T &back() { return this->c.back(); }
   constexpr const T &back() const { return this->c.back(); }
+  /// Takes away the element that has waited longest.
   constexpr void pop() { this->c.pop_front(); }
 };
 
@@ -3879,6 +3916,7 @@ struct priority_queue
     this->push_range(static_cast<Range &&>(range));
   }
 
+  /// The largest element.
   constexpr const T &top() const { return this->c.front(); }
   template <class... Arguments>
   constexpr void emplace(Arguments &&...arguments) {
@@ -4004,8 +4042,10 @@ struct stack : detail::adaptor<detail::stack_kind, stack<T, N, Container>, T,
                         Container>::adaptor;
   stack() = default;
 
+  /// The element that came last.
   constexpr T &top() { return this->c.back(); }
   constexpr const T &top() const { return this->c.back(); }
+  /// Takes away the element that came last.
   constexpr void pop() { this->c.pop_back(); }
 };
 
@@ -4073,6 +4113,7 @@ template <class Self, class CharT, class Base> struct questions : Base {
   using view_type = basic_string_view<CharT>;
   static constexpr size_t npos = static_cast<size_t>(-1);
 
+  /// This text as a string_view, which only looks at it.
   constexpr view_type view() const noexcept {
     return {this->me().data(), this->me().size()};
   }
@@ -4115,15 +4156,18 @@ template <class Self, class CharT, class Base> struct questions : Base {
     return difference(substr(from, count), view_of<CharT>(text, part...));
   }
 
+  /// Whether this text begins with another one.
   constexpr bool starts_with(const wanted<CharT> &start) const noexcept {
     return start.text.size() <= length() &&
            same_bytes(this->me().data(), start.text.data(), start.text.size());
   }
+  /// Whether this text ends with another one.
   constexpr bool ends_with(const wanted<CharT> &end) const noexcept {
     return end.text.size() <= length() &&
            same_bytes(this->me().data() + (length() - end.text.size()),
                       end.text.data(), end.text.size());
   }
+  /// Whether a text or a letter is somewhere in this one.
   constexpr bool contains(const wanted<CharT> &what) const noexcept {
     return find(what) != npos;
   }
@@ -4557,6 +4601,7 @@ struct basic_string : detail::string_base<basic_string<CharT, N>, CharT, N> {
   }
   constexpr basic_string &operator=(CharT unit) { return assign(1, unit); }
 
+  /// The text with a zero behind it, for functions of C.
   constexpr const CharT *c_str() const noexcept { return this->data(); }
   /// A copy with another capacity.
   template <size_t M> constexpr basic_string<CharT, M> with_capacity() const {
@@ -5035,19 +5080,23 @@ struct hashed : with_keys<hashed_base<Kind, Self, Key, T, Elements>, Self, Key,
   constexpr iterator end() noexcept { return elements_.end(); }
   constexpr const_iterator end() const noexcept { return elements_.end(); }
   constexpr size_t size() const noexcept { return elements_.size_; }
+  /// How many elements there is room for.
   static constexpr size_t capacity() noexcept { return N; }
+  /// Takes all elements away.
   constexpr void clear() noexcept { elements_.clear(); }
   constexpr hasher hash_function() const {
     return function_of<hasher, 0>::get_();
   }
   constexpr KeyEqual key_eq() const { return function_of<KeyEqual, 1>::get_(); }
 
+  /// The element with this key, or end().
   template <class K = Key> constexpr iterator find(const K &key) {
     return iterator_at_(spot_(key).at);
   }
   template <class K = Key> constexpr const_iterator find(const K &key) const {
     return {&elements_, spot_(key).at};
   }
+  /// Where the elements with this key begin and end.
   template <class K = Key>
   constexpr pair<iterator, iterator> equal_range(const K &key) {
     const size_t last = spot_(key).at;

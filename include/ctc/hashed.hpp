@@ -155,19 +155,23 @@ struct hashed : with_keys<hashed_base<Kind, Self, Key, T, Elements>, Self, Key,
   constexpr iterator end() noexcept { return elements_.end(); }
   constexpr const_iterator end() const noexcept { return elements_.end(); }
   constexpr size_t size() const noexcept { return elements_.size_; }
+  /// How many elements there is room for.
   static constexpr size_t capacity() noexcept { return N; }
+  /// Takes all elements away.
   constexpr void clear() noexcept { elements_.clear(); }
   constexpr hasher hash_function() const {
     return function_of<hasher, 0>::get_();
   }
   constexpr KeyEqual key_eq() const { return function_of<KeyEqual, 1>::get_(); }
 
+  /// The element with this key, or end().
   template <class K = Key> constexpr iterator find(const K &key) {
     return iterator_at_(spot_(key).at);
   }
   template <class K = Key> constexpr const_iterator find(const K &key) const {
     return {&elements_, spot_(key).at};
   }
+  /// Where the elements with this key begin and end.
   template <class K = Key>
   constexpr pair<iterator, iterator> equal_range(const K &key) {
     const size_t last = spot_(key).at;
