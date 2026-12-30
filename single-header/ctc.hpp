@@ -4287,686 +4287,606 @@ struct multimap
 } // namespace ctc
 
 #endif
-#ifndef CTC__UNORDERED_SET__HPP
-#define CTC__UNORDERED_SET__HPP
+#ifndef CTC_UNORDERED_SET_HPP
+#define CTC_UNORDERED_SET_HPP
 
+// Elements that are found by the hash of their keys: what the unordered
+// containers are made of.
+#ifndef CTC_HASHED_HPP
+#define CTC_HASHED_HPP
 
-#ifndef CTC_IN_A_MODULE
-#include <initializer_list>
-#include <type_traits>
-#endif
+#ifndef CTC_HASH_HPP
+#define CTC_HASH_HPP
 
-// Fixed-capacity constexpr unordered sets (std::unordered_set /
-// std::unordered_multiset). Same design as unordered_map.hpp: a flat
-// array scanned linearly with KeyEqual, iteration in insertion order
-// (guaranteed), Hash accepted for interface compatibility and ignored.
 
 namespace ctc {
 
-CTC_EXPORT template <typename Key, size_t N, typename Hash = void, typename KeyEqual = equal_to> struct unordered_set {
-	static_assert(std::is_default_constructible_v<Key>, "ctc::unordered_set<Key, N> requires a default-constructible Key");
-	static_assert(std::is_empty_v<KeyEqual>, "ctc::unordered_set: KeyEqual must be stateless (it is not stored)");
+namespace detail {
 
-	using key_type = Key;
-	using value_type = Key;
-	using size_type = size_t;
-	using hasher = Hash;
-	using key_equal = KeyEqual;
-	using iterator = const Key *; // set elements are immutable, like std
-	using const_iterator = const Key *;
+using hash_number = unsigned long long;
 
-	// every slot past size() is kept equal to Key{} by the mutators
-	Key content[N ? N : 1]{};
-	size_type real_size{0};
-
-	constexpr unordered_set() noexcept = default;
-
-	constexpr unordered_set(std::initializer_list<Key> init) {
-		for (const Key & key : init) {
-			insert(key);
-		}
-	}
-
-	// observers
-	constexpr size_type size() const noexcept {
-		return real_size;
-	}
-	static constexpr size_type capacity() noexcept {
-		return N;
-	}
-	static constexpr size_type max_size() noexcept {
-		return N;
-	}
-	constexpr bool empty() const noexcept {
-		return real_size == 0;
-	}
-	constexpr bool full() const noexcept {
-		return real_size == N;
-	}
-
-	// iteration, in insertion order (guaranteed)
-	constexpr const_iterator begin() const noexcept {
-		return content;
-	}
-	constexpr const_iterator end() const noexcept {
-		return content + real_size;
-	}
-	constexpr const_iterator cbegin() const noexcept {
-		return begin();
-	}
-	constexpr const_iterator cend() const noexcept {
-		return end();
-	}
-	constexpr const Key * data() const noexcept {
-		return content;
-	}
-
-	// lookup
-	template <typename K> constexpr const_iterator find(const K & key) const noexcept {
-		for (size_type i{0}; i < real_size; ++i) {
-			if (KeyEqual{}(content[i], key)) {
-				return content + i;
-			}
-		}
-		return end();
-	}
-	template <typename K> constexpr bool contains(const K & key) const noexcept {
-		return find(key) != end();
-	}
-	template <typename K> constexpr size_type count(const K & key) const noexcept {
-		return find(key) != end() ? 1 : 0;
-	}
-
-	// insertion (appends; an existing key is left untouched)
-	constexpr pair<const_iterator, bool> insert(const Key & key) {
-		if (const const_iterator position = find(key); position != end()) {
-			return {position, false};
-		}
-		if (real_size == N) {
-			detail::precondition_violated("ctc::unordered_set: insertion into a full set");
-		}
-		content[real_size] = key;
-		return {content + real_size++, true};
-	}
-
-	// removal (later elements shift down, the vacated slot is reset)
-	template <typename K> constexpr size_type erase(const K & key) {
-		const const_iterator position = find(key);
-		if (position == end()) {
-			return 0;
-		}
-		const size_type index = static_cast<size_type>(position - content);
-		for (size_type i{index}; i + 1 < real_size; ++i) {
-			content[i] = content[i + 1];
-		}
-		content[--real_size] = Key{};
-		return 1;
-	}
-	constexpr void clear() {
-		for (size_type i{0}; i < real_size; ++i) {
-			content[i] = Key{};
-		}
-		real_size = 0;
-	}
-
-	// a copy with a different capacity (checked to fit)
-	template <size_t M> constexpr unordered_set<Key, M, Hash, KeyEqual> with_capacity() const {
-		if (real_size > M) {
-			detail::precondition_violated("ctc::unordered_set: content does not fit the new capacity");
-		}
-		unordered_set<Key, M, Hash, KeyEqual> result;
-		for (size_type i{0}; i < real_size; ++i) {
-			result.content[i] = content[i];
-		}
-		result.real_size = real_size;
-		return result;
-	}
-};
-
-// std::unordered_multiset: duplicates allowed and kept ADJACENT to
-// their equals (equal_range works); groups keep first-insertion order.
-CTC_EXPORT template <typename Key, size_t N, typename Hash = void, typename KeyEqual = equal_to> struct unordered_multiset {
-	static_assert(std::is_default_constructible_v<Key>, "ctc::unordered_multiset<Key, N> requires a default-constructible Key");
-	static_assert(std::is_empty_v<KeyEqual>, "ctc::unordered_multiset: KeyEqual must be stateless (it is not stored)");
-
-	using key_type = Key;
-	using value_type = Key;
-	using size_type = size_t;
-	using hasher = Hash;
-	using key_equal = KeyEqual;
-	using iterator = const Key *;
-	using const_iterator = const Key *;
-
-	Key content[N ? N : 1]{};
-	size_type real_size{0};
-
-	constexpr unordered_multiset() noexcept = default;
-
-	constexpr unordered_multiset(std::initializer_list<Key> init) {
-		for (const Key & key : init) {
-			insert(key);
-		}
-	}
-
-	constexpr size_type size() const noexcept {
-		return real_size;
-	}
-	static constexpr size_type capacity() noexcept {
-		return N;
-	}
-	static constexpr size_type max_size() noexcept {
-		return N;
-	}
-	constexpr bool empty() const noexcept {
-		return real_size == 0;
-	}
-	constexpr bool full() const noexcept {
-		return real_size == N;
-	}
-
-	constexpr const_iterator begin() const noexcept {
-		return content;
-	}
-	constexpr const_iterator end() const noexcept {
-		return content + real_size;
-	}
-	constexpr const_iterator cbegin() const noexcept {
-		return begin();
-	}
-	constexpr const_iterator cend() const noexcept {
-		return end();
-	}
-
-	template <typename K> constexpr const_iterator find(const K & key) const noexcept {
-		for (size_type i{0}; i < real_size; ++i) {
-			if (KeyEqual{}(content[i], key)) {
-				return content + i;
-			}
-		}
-		return end();
-	}
-	template <typename K> constexpr bool contains(const K & key) const noexcept {
-		return find(key) != end();
-	}
-	template <typename K> constexpr pair<const_iterator, const_iterator> equal_range(const K & key) const noexcept {
-		const const_iterator from = find(key);
-		if (from == end()) {
-			return {end(), end()};
-		}
-		const_iterator upto = from + 1;
-		while (upto != end() && KeyEqual{}(*upto, key)) {
-			++upto;
-		}
-		return {from, upto};
-	}
-	template <typename K> constexpr size_type count(const K & key) const noexcept {
-		const auto [from, upto] = equal_range(key);
-		return static_cast<size_type>(upto - from);
-	}
-
-	constexpr const_iterator insert(const Key & key) {
-		if (real_size == N) {
-			detail::precondition_violated("ctc::unordered_multiset: insertion into a full multiset");
-		}
-		size_type index = real_size;
-		if (find(key) != end()) {
-			index = static_cast<size_type>(equal_range(key).second - content);
-		}
-		for (size_type i{real_size}; i > index; --i) {
-			content[i] = content[i - 1];
-		}
-		content[index] = key;
-		++real_size;
-		return content + index;
-	}
-
-	// removal erases the whole equal range
-	template <typename K> constexpr size_type erase(const K & key) {
-		const auto [from, upto] = equal_range(key);
-		const size_type removed = static_cast<size_type>(upto - from);
-		if (removed == 0) {
-			return 0;
-		}
-		const size_type index = static_cast<size_type>(from - content);
-		for (size_type i{index}; i + removed < real_size; ++i) {
-			content[i] = content[i + removed];
-		}
-		for (size_type i{real_size - removed}; i < real_size; ++i) {
-			content[i] = Key{};
-		}
-		real_size -= removed;
-		return removed;
-	}
-	constexpr void clear() {
-		for (size_type i{0}; i < real_size; ++i) {
-			content[i] = Key{};
-		}
-		real_size = 0;
-	}
-
-	template <size_t M> constexpr unordered_multiset<Key, M, Hash, KeyEqual> with_capacity() const {
-		if (real_size > M) {
-			detail::precondition_violated("ctc::unordered_multiset: content does not fit the new capacity");
-		}
-		unordered_multiset<Key, M, Hash, KeyEqual> result;
-		for (size_type i{0}; i < real_size; ++i) {
-			result.content[i] = content[i];
-		}
-		result.real_size = real_size;
-		return result;
-	}
-};
-
-// equality: element-wise in stored order, across capacities
-CTC_EXPORT template <typename Key, size_t A, size_t B, typename Hash, typename KeyEqual> constexpr bool operator==(const unordered_set<Key, A, Hash, KeyEqual> & lhs, const unordered_set<Key, B, Hash, KeyEqual> & rhs) {
-	if (lhs.size() != rhs.size()) {
-		return false;
-	}
-	for (size_t i{0}; i < lhs.size(); ++i) {
-		if (!(lhs.content[i] == rhs.content[i])) {
-			return false;
-		}
-	}
-	return true;
+/// Spreads what is different in two numbers over all of their bits.
+constexpr hash_number mixed(hash_number a, hash_number b) noexcept {
+  a = (a ^ b) * 0x9E3779B97F4A7C15ULL;
+  return a ^ (a >> 32);
 }
-CTC_EXPORT template <typename Key, size_t A, size_t B, typename Hash, typename KeyEqual> constexpr bool operator==(const unordered_multiset<Key, A, Hash, KeyEqual> & lhs, const unordered_multiset<Key, B, Hash, KeyEqual> & rhs) {
-	if (lhs.size() != rhs.size()) {
-		return false;
-	}
-	for (size_t i{0}; i < lhs.size(); ++i) {
-		if (!(lhs.content[i] == rhs.content[i])) {
-			return false;
-		}
-	}
-	return true;
+
+template <class CharT>
+constexpr hash_number letter_number(CharT unit) noexcept {
+  if constexpr (sizeof(CharT) == 1) {
+    return static_cast<unsigned char>(unit);
+  } else {
+    return static_cast<hash_number>(unit);
+  }
 }
+
+/// Eight bytes at a time, in a form that compilers turn into a single load.
+template <class CharT>
+constexpr hash_number hash_of_letters(const CharT *text,
+                                      size_t count) noexcept {
+  hash_number hash = count;
+  if constexpr (sizeof(CharT) == 1) {
+    for (; count >= 8; count -= 8, text += 8) {
+      hash = mixed(
+          hash,
+          letter_number(text[0]) | letter_number(text[1]) << 8 |
+              letter_number(text[2]) << 16 | letter_number(text[3]) << 24 |
+              letter_number(text[4]) << 32 | letter_number(text[5]) << 40 |
+              letter_number(text[6]) << 48 | letter_number(text[7]) << 56);
+    }
+    hash_number rest = 0;
+    for (; count > 0; --count) {
+      rest = rest << 8 | letter_number(text[count - 1]);
+    }
+    return mixed(hash, rest);
+  } else {
+    for (; count > 0; --count) {
+      hash = mixed(hash, letter_number(*text++));
+    }
+    return hash;
+  }
+}
+
+template <class Key>
+inline constexpr bool is_text_key =
+    __is_class(Key) && !is_same<texts::letter_of<Key>, void>;
+/// Whether ctc has a hash for a type. It has none for pointers, as the compiler
+/// doesn't know where they point to.
+template <class Key>
+inline constexpr bool is_hashable =
+    is_whole_number<Key> || __is_enum(Key) || is_text_key<Key>;
+template <class A, class B>
+inline constexpr bool is_hashable<pair<A, B>> =
+    is_hashable<A> && is_hashable<B>;
+
+} // namespace detail
+
+/// Hashes numbers, enums, texts and pairs of those. A key has the same hash
+/// while compiling and at run time.
+CTC_EXPORT struct hash {
+  using is_transparent = void;
+  template <class Key>
+  constexpr size_t operator()(const Key &key) const noexcept {
+    if constexpr (detail::is_whole_number<Key> || __is_enum(Key)) {
+      return static_cast<size_t>(
+          detail::mixed(static_cast<detail::hash_number>(key), 0));
+    } else if constexpr (detail::is_text_key<Key>) {
+      return static_cast<size_t>(
+          detail::hash_of_letters(key.data(), key.size()));
+    } else if constexpr (!detail::is_same<detail::texts::letter_of<Key>,
+                                          void>) {
+      return static_cast<size_t>(detail::hash_of_letters(
+          static_cast<const detail::texts::letter_of<Key> *>(key),
+          detail::texts::length_of<detail::texts::letter_of<Key>>(key)));
+    } else {
+      return static_cast<size_t>(
+          detail::mixed((*this)(key.first), (*this)(key.second)));
+    }
+  }
+};
 
 } // namespace ctc
 
 #endif
-#ifndef CTC__UNORDERED_MAP__HPP
-#define CTC__UNORDERED_MAP__HPP
 
+namespace ctc::detail {
 
-#ifndef CTC_IN_A_MODULE
-#include <initializer_list>
-#include <type_traits>
+constexpr int digits_of(size_t number) noexcept {
+  return number == 0 ? 0 : 1 + digits_of(number / 2);
+}
+
+/// Which elements have a hash: head_ is the last one that came, and behind_ is
+/// the one before it.
+template <size_t N, bool Hashes> struct buckets {
+  static constexpr int digits = digits_of(N - 1);
+  static constexpr size_t count = size_t(1) << digits;
+  number_upto<N> head_[count]{};
+  number_upto<N> behind_[N + 1]{};
+  static constexpr size_t of_(size_t hash) noexcept {
+    return static_cast<size_t>(hash * 0x9E3779B97F4A7C15ULL >> (64 - digits));
+  }
+};
+template <size_t N> struct buckets<N, false> {
+  static constexpr size_t count = 1;
+};
+
+/// Elements in the order in which they came, and the buckets that know their
+/// places.
+template <class T, size_t N, bool Hashes>
+struct table : linked<void, table<T, N, Hashes>, T, N, counted_way>,
+               buckets<N, Hashes> {
+  using list = linked<void, table<T, N, Hashes>, T, N, counted_way>;
+  constexpr buckets<N, Hashes> &buckets_() noexcept { return *this; }
+  constexpr const buckets<N, Hashes> &buckets_() const noexcept {
+    return *this;
+  }
+  constexpr void clear() noexcept {
+    list::clear();
+    buckets_() = buckets<N, Hashes>();
+  }
+  constexpr void take_(const table &other) {
+    list::take_(other);
+    buckets_() = other.buckets_();
+  }
+  constexpr void take_(table &&other) {
+    buckets_() = other.buckets_();
+    list::take_(static_cast<list &&>(other));
+    other.clear();
+  }
+};
+template <class T, size_t N, bool Hashes>
+struct elements : owned<table<T, N, Hashes>, T> {};
+
+/// An iterator over the elements of one bucket.
+template <class Table, class T>
+struct bucket_iterator : steps<bucket_iterator<Table, T>, one_way> {
+  using value_type = typename without_const<T>::type;
+  using difference_type = ptrdiff_t;
+  using reference = T &;
+  using pointer = T *;
+
+  const Table *table = nullptr;
+  size_t place = 0;
+
+  constexpr bucket_iterator() = default;
+  constexpr bucket_iterator(const Table *of, size_t at)
+      : table(of), place(at) {}
+  constexpr T &operator*() const { return table->elements_.item_(place); }
+  constexpr T *operator->() const { return &table->elements_.item_(place); }
+  constexpr bucket_iterator &operator++() {
+    place = table->next_in_bucket_(place);
+    return *this;
+  }
+  friend constexpr bool operator==(const bucket_iterator &a,
+                                   const bucket_iterator &b) {
+    return a.place == b.place;
+  }
+};
+
+template <class Kind, class Self, class Key, class T, class Elements>
+using hashed_base =
+    container<Kind, Self, T,
+              choose<is_same<Key, T>, typename Elements::const_iterator,
+                     typename Elements::iterator>,
+              typename Elements::const_iterator>;
+
+/// Few elements are looked at one after the other, and so are those whose keys
+/// have no hash.
+template <class Key, size_t N, class Hash>
+inline constexpr bool uses_hashes =
+    N > 8 && (!is_same<Hash, void> || is_hashable<Key>);
+
+template <class Kind, class Self, class Key, class T, size_t N, class Hash,
+          class KeyEqual, bool Several,
+          class Elements = elements<T, N, uses_hashes<Key, N, Hash>>>
+struct hashed : with_keys<hashed_base<Kind, Self, Key, T, Elements>, Self, Key,
+                          T, Several>,
+                function_of<choose<is_same<Hash, void>, hash, Hash>, 0>,
+                function_of<KeyEqual, 1> {
+  using iterator = typename hashed_base<Kind, Self, Key, T, Elements>::iterator;
+  using const_iterator =
+      typename hashed_base<Kind, Self, Key, T, Elements>::const_iterator;
+  using core = with_keys<hashed_base<Kind, Self, Key, T, Elements>, Self, Key,
+                         T, Several>;
+  using hasher = choose<is_same<Hash, void>, hash, Hash>;
+  using key_equal = KeyEqual;
+  using local_iterator = bucket_iterator<hashed, const T>;
+  using const_local_iterator = bucket_iterator<hashed, const T>;
+  static constexpr bool hashes = uses_hashes<Key, N, Hash>;
+  /// A key as the functions take it. The hash of ctc only is the same for
+  /// different types if both are texts.
+  template <class K>
+  static constexpr bool any_type =
+      is_transparent<KeyEqual> && is_transparent<hasher> &&
+      (!is_same<Hash, void> || !is_hashable<Key> ||
+       (is_text_key<Key> &&
+        is_same<texts::letter_of<K>, texts::letter_of<Key>>));
+  template <class K>
+  using asked = choose<any_type<K> || is_same<K, Key>, const K &, const Key>;
+
+  Elements elements_{};
+
+  hashed() = default;
+  constexpr explicit hashed(size_t /*buckets*/, const hasher &hash = hasher(),
+                            const KeyEqual &equal = KeyEqual())
+      : function_of<hasher, 0>(hash), function_of<KeyEqual, 1>(equal) {}
+  template <class It, class = only_iterators<It>>
+  constexpr hashed(It from, It upto, size_t buckets = 0,
+                   const hasher &hash = hasher(),
+                   const KeyEqual &equal = KeyEqual())
+      : hashed(buckets, hash, equal) {
+    this->insert(from, upto);
+  }
+  constexpr hashed(std::initializer_list<T> list, size_t buckets = 0,
+                   const hasher &hash = hasher(),
+                   const KeyEqual &equal = KeyEqual())
+      : hashed(buckets, hash, equal) {
+    this->insert(list);
+  }
+  template <class Tag, class Range, class = when<is_range_tag<Tag>>>
+  constexpr hashed(Tag /*from_range*/, Range &&range, size_t buckets = 0,
+                   const hasher &hash = hasher(),
+                   const KeyEqual &equal = KeyEqual())
+      : hashed(buckets, hash, equal) {
+    this->insert_range(static_cast<Range &&>(range));
+  }
+  using core::operator=;
+
+  constexpr iterator begin() noexcept { return elements_.begin(); }
+  constexpr const_iterator begin() const noexcept { return elements_.begin(); }
+  constexpr iterator end() noexcept { return elements_.end(); }
+  constexpr const_iterator end() const noexcept { return elements_.end(); }
+  constexpr size_t size() const noexcept { return elements_.size_; }
+  static constexpr size_t capacity() noexcept { return N; }
+  constexpr void clear() noexcept { elements_.clear(); }
+  constexpr hasher hash_function() const {
+    return function_of<hasher, 0>::get_();
+  }
+  constexpr KeyEqual key_eq() const { return function_of<KeyEqual, 1>::get_(); }
+
+  template <class K = Key> constexpr iterator find(const K &key) {
+    return iterator_at_(spot_(key).at);
+  }
+  template <class K = Key> constexpr const_iterator find(const K &key) const {
+    return {&elements_, spot_(key).at};
+  }
+  template <class K = Key>
+  constexpr pair<iterator, iterator> equal_range(const K &key) {
+    const size_t last = spot_(key).at;
+    return {iterator_at_(first_like_(last)),
+            iterator_at_(last == 0 ? 0 : elements_.next_[last])};
+  }
+  template <class K = Key>
+  constexpr pair<const_iterator, const_iterator>
+  equal_range(const K &key) const {
+    const size_t last = spot_(key).at;
+    return {const_iterator(&elements_, first_like_(last)),
+            const_iterator(&elements_, last == 0 ? 0 : elements_.next_[last])};
+  }
+
+  using core::erase;
+  /// While compiling, the elements behind it move, so that a container without
+  /// it is the same template argument as one that never had it. Iterators to
+  /// them are of no use after that.
+  constexpr iterator erase(const_iterator from, const_iterator upto) {
+    size_t left = 0;
+    for (const_iterator it = from; it != upto; ++it) {
+      ++left;
+    }
+    size_t at = from.place;
+    for (; left > 0; --left) {
+      at = drop_(at);
+    }
+    return iterator_at_(at);
+  }
+  template <class Condition> constexpr void erase_those_(Condition &condition) {
+    for (size_t at = elements_.next_[0]; at != 0;) {
+      at = condition(static_cast<const T &>(elements_.item_(at)))
+               ? drop_(at)
+               : elements_.next_[at];
+    }
+  }
+
+  constexpr const_iterator cbegin() const noexcept { return begin(); }
+  constexpr const_iterator cend() const noexcept { return end(); }
+  constexpr const_local_iterator begin(size_t bucket) const {
+    if constexpr (hashes) {
+      return {this, elements_.head_[bucket]};
+    } else {
+      return {this, elements_.next_[bucket]};
+    }
+  }
+  constexpr const_local_iterator end(size_t /*bucket*/) const {
+    return {this, 0};
+  }
+  constexpr const_local_iterator cbegin(size_t bucket) const {
+    return begin(bucket);
+  }
+  constexpr const_local_iterator cend(size_t bucket) const {
+    return end(bucket);
+  }
+  static constexpr size_t bucket_count() noexcept {
+    return buckets<N, hashes>::count;
+  }
+  static constexpr size_t max_bucket_count() noexcept { return bucket_count(); }
+  template <class K = Key> constexpr size_t bucket(const K &key) const {
+    return bucket_of_(static_cast<asked<K>>(key));
+  }
+  constexpr size_t bucket_size(size_t bucket) const {
+    size_t count = 0;
+    for (auto it = begin(bucket); it != end(bucket); ++it) {
+      ++count;
+    }
+    return count;
+  }
+  constexpr float load_factor() const noexcept {
+    return static_cast<float>(size()) / static_cast<float>(bucket_count());
+  }
+  static constexpr float max_load_factor() noexcept {
+    return static_cast<float>(N) / static_cast<float>(bucket_count());
+  }
+  static constexpr void max_load_factor(float /*what is asked for*/) noexcept {}
+  static constexpr void rehash(size_t /*buckets*/) noexcept {}
+  static constexpr void reserve(size_t count) {
+    CTC_REQUIRE(count <= N, "ctc: more elements than the capacity");
+  }
+
+  void compared_() const = delete; // they have no order
+  /// Every element has to be in the other container as often as it is in this
+  /// one, wherever that is.
+  template <class Other> constexpr bool same_as_(const Other &other) const {
+    if (size() != other.size()) {
+      return false;
+    }
+    for (const T &element : elements_) {
+      if (other.count_of_(element) != (Several ? count_of_(element) : 1)) {
+        return false;
+      }
+    }
+    return true;
+  }
+  constexpr size_t count_of_(const T &element) const {
+    size_t count = 0;
+    const auto found = equal_range(this->key_of_(element));
+    for (auto it = found.first; it != found.second; ++it) {
+      count += *it == element ? 1 : 0;
+    }
+    return count;
+  }
+
+  constexpr iterator iterator_at_(size_t place) { return {&elements_, place}; }
+  constexpr T &changeable_(const_iterator where) {
+    return elements_.item_(where.place);
+  }
+  constexpr size_t next_in_bucket_(size_t place) const {
+    if constexpr (hashes) {
+      return elements_.behind_[place];
+    } else {
+      return elements_.next_[place];
+    }
+  }
+  template <class K>
+  constexpr bool is_key_of_(size_t place, const K &key) const {
+    return function_of<KeyEqual, 1>::get_()(
+        this->key_of_(elements_.item_(place)), key);
+  }
+  template <class K> constexpr size_t bucket_of_(const K &key) const {
+    if constexpr (hashes) {
+      return buckets<N, hashes>::of_(
+          static_cast<size_t>(function_of<hasher, 0>::get_()(key)));
+    } else {
+      return 0;
+    }
+  }
+  /// The last one of the elements with a key.
+  template <class K> constexpr spot spot_(const K &key) const {
+    asked<K> wanted(key);
+    const size_t bucket = bucket_of_(wanted);
+    size_t at = 0;
+    if constexpr (hashes) {
+      at = elements_.head_[bucket];
+      while (at != 0 && !is_key_of_(at, wanted)) {
+        at = elements_.behind_[at];
+      }
+    } else {
+      at = elements_.prev_[0];
+      while (at != 0 && !is_key_of_(at, wanted)) {
+        at = elements_.prev_[at];
+      }
+    }
+    return {at, at != 0, bucket};
+  }
+  constexpr spot spot_near_(const_iterator /*hint*/, const Key &key) const {
+    return spot_(key);
+  }
+  constexpr size_t first_like_(size_t last) const {
+    if constexpr (Several) {
+      while (last != 0 && elements_.prev_[last] != 0 &&
+             is_key_of_(elements_.prev_[last],
+                        this->key_of_(elements_.item_(last)))) {
+        last = elements_.prev_[last];
+      }
+    }
+    return last;
+  }
+  template <class... Arguments>
+  constexpr iterator make_at_(const spot &where, Arguments &&...arguments) {
+    const size_t place =
+        elements_.link_(where.taken ? elements_.next_[where.at] : 0,
+                        static_cast<Arguments &&>(arguments)...);
+    if constexpr (hashes) {
+      elements_.behind_[place] = elements_.head_[where.hash];
+      elements_.head_[where.hash] = static_cast<number_upto<N>>(place);
+    }
+    return iterator_at_(place);
+  }
+  /// Takes an element away, and gives the place of the next one.
+  constexpr size_t drop_(size_t place) {
+    if constexpr (hashes) {
+      const size_t bucket = bucket_of_(this->key_of_(elements_.item_(place)));
+      size_t before = 0;
+      for (size_t at = elements_.head_[bucket]; at != place;
+           at = elements_.behind_[at]) {
+        before = at;
+      }
+      (before == 0 ? elements_.head_[bucket] : elements_.behind_[before]) =
+          elements_.behind_[place];
+      elements_.behind_[place] = 0;
+    }
+    const size_t next = elements_.next_[place];
+    if (__builtin_is_constant_evaluated()) {
+      elements_.close_(place);
+      if constexpr (hashes) {
+        slide(elements_.behind_, place, place + 1, N - place);
+        elements_.behind_[N] = 0;
+        close_gap(elements_.behind_, place);
+        close_gap(elements_.head_, place);
+      }
+      return next > place ? next - 1 : next;
+    }
+    elements_.unlink_(place);
+    return next;
+  }
+  template <bool Overwrite, class It>
+  constexpr void insert_many_(It from, It upto) {
+    for (; from != upto; ++from) {
+      const T &element = *from;
+      [[maybe_unused]] const auto made = this->insert(element);
+      if constexpr (Overwrite) {
+        made.first->second = element.second;
+      }
+    }
+  }
+};
+
+} // namespace ctc::detail
+
 #endif
-
-// Fixed-capacity constexpr unordered maps (std::unordered_map /
-// std::unordered_multimap). At compile-time sizes a hash table buys
-// nothing and its probe layout would poison NTTP identity, so the
-// implementation is a flat array scanned linearly with KeyEqual - and
-// as a documented GUARANTEE (stronger than std), iteration is in
-// insertion order: an unordered_map models a JSON object. The Hash
-// parameter is accepted for interface compatibility and ignored.
-//
-// Lookups are heterogeneous: any key type KeyEqual accepts works (a
-// std::string_view against ctc::string keys, for instance).
 
 namespace ctc {
 
-CTC_EXPORT template <typename Key, typename Value, size_t N, typename Hash = void, typename KeyEqual = equal_to> struct unordered_map {
-	static_assert(std::is_default_constructible_v<Key> && std::is_default_constructible_v<Value>, "ctc::unordered_map<Key, Value, N> requires default-constructible Key and Value");
-	static_assert(std::is_empty_v<KeyEqual>, "ctc::unordered_map: KeyEqual must be stateless (it is not stored)");
+namespace detail {
+template <class Hash, class KeyEqual> struct unordered_set_kind;
+template <class Hash, class KeyEqual> struct unordered_multiset_kind;
+} // namespace detail
 
-	using key_type = Key;
-	using mapped_type = Value;
-	using value_type = pair<Key, Value>;
-	using size_type = size_t;
-	using hasher = Hash;
-	using key_equal = KeyEqual;
-	using reference = value_type &;
-	using const_reference = const value_type &;
-	using iterator = value_type *;
-	using const_iterator = const value_type *;
-
-	// every slot past size() is kept equal to value_type{} by the
-	// mutators, so equal contents (same insertion order) mean
-	// equivalent template arguments when a value is used as an NTTP
-	value_type content[N ? N : 1]{};
-	size_type real_size{0};
-
-	constexpr unordered_map() noexcept = default;
-
-	constexpr unordered_map(std::initializer_list<value_type> init) {
-		for (const value_type & element : init) {
-			insert_or_assign(element.first, element.second);
-		}
-	}
-
-	// observers
-	constexpr size_type size() const noexcept {
-		return real_size;
-	}
-	static constexpr size_type capacity() noexcept {
-		return N;
-	}
-	static constexpr size_type max_size() noexcept {
-		return N;
-	}
-	constexpr bool empty() const noexcept {
-		return real_size == 0;
-	}
-	constexpr bool full() const noexcept {
-		return real_size == N;
-	}
-
-	// iteration, in insertion order (guaranteed)
-	constexpr iterator begin() noexcept {
-		return content;
-	}
-	constexpr const_iterator begin() const noexcept {
-		return content;
-	}
-	constexpr iterator end() noexcept {
-		return content + real_size;
-	}
-	constexpr const_iterator end() const noexcept {
-		return content + real_size;
-	}
-	constexpr const_iterator cbegin() const noexcept {
-		return begin();
-	}
-	constexpr const_iterator cend() const noexcept {
-		return end();
-	}
-	constexpr value_type * data() noexcept {
-		return content;
-	}
-	constexpr const value_type * data() const noexcept {
-		return content;
-	}
-
-	// lookup
-	template <typename K> constexpr iterator find(const K & key) noexcept {
-		for (size_type i{0}; i < real_size; ++i) {
-			if (KeyEqual{}(content[i].first, key)) {
-				return content + i;
-			}
-		}
-		return end();
-	}
-	template <typename K> constexpr const_iterator find(const K & key) const noexcept {
-		for (size_type i{0}; i < real_size; ++i) {
-			if (KeyEqual{}(content[i].first, key)) {
-				return content + i;
-			}
-		}
-		return end();
-	}
-	template <typename K> constexpr bool contains(const K & key) const noexcept {
-		return find(key) != end();
-	}
-	template <typename K> constexpr size_type count(const K & key) const noexcept {
-		return find(key) != end() ? 1 : 0;
-	}
-	template <typename K> constexpr Value & at(const K & key) noexcept {
-		const iterator position = find(key);
-		if (position == end()) {
-			detail::precondition_violated("ctc::unordered_map: at() with a key that is not in the map");
-		}
-		return position->second;
-	}
-	template <typename K> constexpr const Value & at(const K & key) const noexcept {
-		const const_iterator position = find(key);
-		if (position == end()) {
-			detail::precondition_violated("ctc::unordered_map: at() with a key that is not in the map");
-		}
-		return position->second;
-	}
-	// like std::unordered_map, m[key] inserts a default-constructed
-	// value for a missing key: m["answer"] = 42;
-	template <typename K> constexpr Value & operator[](const K & key) {
-		const iterator position = find(key);
-		if (position != end()) {
-			return position->second;
-		}
-		if (real_size == N) {
-			detail::precondition_violated("ctc::unordered_map: insertion into a full map");
-		}
-		content[real_size].first = Key{key};
-		return content[real_size++].second;
-	}
-
-	// insertion (appends: insertion order is the iteration order)
-	template <typename K> constexpr pair<iterator, bool> insert_or_assign(const K & key, const Value & value) {
-		if (const iterator position = find(key); position != end()) {
-			position->second = value;
-			return {position, false};
-		}
-		if (real_size == N) {
-			detail::precondition_violated("ctc::unordered_map: insertion into a full map");
-		}
-		content[real_size] = value_type{Key{key}, value};
-		return {content + real_size++, true};
-	}
-	// like std::unordered_map::insert, an existing key is left untouched
-	constexpr pair<iterator, bool> insert(const value_type & element) {
-		if (const iterator position = find(element.first); position != end()) {
-			return {position, false};
-		}
-		if (real_size == N) {
-			detail::precondition_violated("ctc::unordered_map: insertion into a full map");
-		}
-		content[real_size] = element;
-		return {content + real_size++, true};
-	}
-	template <typename K> constexpr pair<iterator, bool> try_emplace(const K & key, const Value & value) {
-		if (const iterator position = find(key); position != end()) {
-			return {position, false};
-		}
-		if (real_size == N) {
-			detail::precondition_violated("ctc::unordered_map: insertion into a full map");
-		}
-		content[real_size] = value_type{Key{key}, value};
-		return {content + real_size++, true};
-	}
-
-	// removal (later elements shift down; insertion order is preserved,
-	// the vacated slot is reset to value_type{})
-	template <typename K> constexpr size_type erase(const K & key) {
-		const iterator position = find(key);
-		if (position == end()) {
-			return 0;
-		}
-		const size_type index = static_cast<size_type>(position - content);
-		for (size_type i{index}; i + 1 < real_size; ++i) {
-			content[i] = content[i + 1];
-		}
-		content[--real_size] = value_type{};
-		return 1;
-	}
-	constexpr void clear() {
-		for (size_type i{0}; i < real_size; ++i) {
-			content[i] = value_type{};
-		}
-		real_size = 0;
-	}
-
-	// a copy with a different capacity (checked to fit; shrunk<V>()
-	// right-sizes to exactly size())
-	template <size_t M> constexpr unordered_map<Key, Value, M, Hash, KeyEqual> with_capacity() const {
-		if (real_size > M) {
-			detail::precondition_violated("ctc::unordered_map: content does not fit the new capacity");
-		}
-		unordered_map<Key, Value, M, Hash, KeyEqual> result;
-		for (size_type i{0}; i < real_size; ++i) {
-			result.content[i] = content[i];
-		}
-		result.real_size = real_size;
-		return result;
-	}
+/// std::unordered_set with room for N elements inside itself. They stay in the
+/// order in which they came.
+CTC_EXPORT template <class Key, size_t N, class Hash = void,
+                     class KeyEqual = equal_to>
+struct unordered_set
+    : detail::hashed<detail::unordered_set_kind<Hash, KeyEqual>,
+                     unordered_set<Key, N, Hash, KeyEqual>, Key, Key, N, Hash,
+                     KeyEqual, false> {
+  using base = detail::hashed<detail::unordered_set_kind<Hash, KeyEqual>,
+                              unordered_set<Key, N, Hash, KeyEqual>, Key, Key,
+                              N, Hash, KeyEqual, false>;
+  using base::base;
+  using base::operator=;
+  unordered_set() = default;
+  /// A copy with another capacity.
+  template <size_t M>
+  constexpr unordered_set<Key, M, Hash, KeyEqual> with_capacity() const {
+    return {this->begin(), this->end(), 0, this->hash_function(),
+            this->key_eq()};
+  }
 };
 
-// std::unordered_multimap: duplicate keys allowed. A new duplicate is
-// inserted directly after the existing equal keys, so equal keys stay
-// ADJACENT (equal_range works) while key groups keep first-insertion
-// order.
-CTC_EXPORT template <typename Key, typename Value, size_t N, typename Hash = void, typename KeyEqual = equal_to> struct unordered_multimap {
-	static_assert(std::is_default_constructible_v<Key> && std::is_default_constructible_v<Value>, "ctc::unordered_multimap<Key, Value, N> requires default-constructible Key and Value");
-	static_assert(std::is_empty_v<KeyEqual>, "ctc::unordered_multimap: KeyEqual must be stateless (it is not stored)");
-
-	using key_type = Key;
-	using mapped_type = Value;
-	using value_type = pair<Key, Value>;
-	using size_type = size_t;
-	using hasher = Hash;
-	using key_equal = KeyEqual;
-	using iterator = value_type *;
-	using const_iterator = const value_type *;
-
-	value_type content[N ? N : 1]{};
-	size_type real_size{0};
-
-	constexpr unordered_multimap() noexcept = default;
-
-	constexpr unordered_multimap(std::initializer_list<value_type> init) {
-		for (const value_type & element : init) {
-			insert(element);
-		}
-	}
-
-	constexpr size_type size() const noexcept {
-		return real_size;
-	}
-	static constexpr size_type capacity() noexcept {
-		return N;
-	}
-	static constexpr size_type max_size() noexcept {
-		return N;
-	}
-	constexpr bool empty() const noexcept {
-		return real_size == 0;
-	}
-	constexpr bool full() const noexcept {
-		return real_size == N;
-	}
-
-	constexpr iterator begin() noexcept {
-		return content;
-	}
-	constexpr const_iterator begin() const noexcept {
-		return content;
-	}
-	constexpr iterator end() noexcept {
-		return content + real_size;
-	}
-	constexpr const_iterator end() const noexcept {
-		return content + real_size;
-	}
-	constexpr const_iterator cbegin() const noexcept {
-		return begin();
-	}
-	constexpr const_iterator cend() const noexcept {
-		return end();
-	}
-
-	template <typename K> constexpr const_iterator find(const K & key) const noexcept {
-		for (size_type i{0}; i < real_size; ++i) {
-			if (KeyEqual{}(content[i].first, key)) {
-				return content + i;
-			}
-		}
-		return end();
-	}
-	template <typename K> constexpr bool contains(const K & key) const noexcept {
-		return find(key) != end();
-	}
-	template <typename K> constexpr size_type count(const K & key) const noexcept {
-		const auto [from, upto] = equal_range(key);
-		return static_cast<size_type>(upto - from);
-	}
-	// equal keys are adjacent (see insert), so the range is contiguous
-	template <typename K> constexpr pair<const_iterator, const_iterator> equal_range(const K & key) const noexcept {
-		const const_iterator from = find(key);
-		if (from == end()) {
-			return {end(), end()};
-		}
-		const_iterator upto = from + 1;
-		while (upto != end() && KeyEqual{}(upto->first, key)) {
-			++upto;
-		}
-		return {from, upto};
-	}
-
-	constexpr iterator insert(const value_type & element) {
-		if (real_size == N) {
-			detail::precondition_violated("ctc::unordered_multimap: insertion into a full multimap");
-		}
-		size_type index = real_size;
-		if (const const_iterator existing = find(element.first); existing != end()) {
-			index = static_cast<size_type>(equal_range(element.first).second - content);
-		}
-		for (size_type i{real_size}; i > index; --i) {
-			content[i] = content[i - 1];
-		}
-		content[index] = element;
-		++real_size;
-		return content + index;
-	}
-
-	// removal erases the whole equal range, like std::unordered_multimap
-	template <typename K> constexpr size_type erase(const K & key) {
-		const auto [from, upto] = equal_range(key);
-		const size_type removed = static_cast<size_type>(upto - from);
-		if (removed == 0) {
-			return 0;
-		}
-		const size_type index = static_cast<size_type>(from - content);
-		for (size_type i{index}; i + removed < real_size; ++i) {
-			content[i] = content[i + removed];
-		}
-		for (size_type i{real_size - removed}; i < real_size; ++i) {
-			content[i] = value_type{};
-		}
-		real_size -= removed;
-		return removed;
-	}
-	constexpr void clear() {
-		for (size_type i{0}; i < real_size; ++i) {
-			content[i] = value_type{};
-		}
-		real_size = 0;
-	}
-
-	template <size_t M> constexpr unordered_multimap<Key, Value, M, Hash, KeyEqual> with_capacity() const {
-		if (real_size > M) {
-			detail::precondition_violated("ctc::unordered_multimap: content does not fit the new capacity");
-		}
-		unordered_multimap<Key, Value, M, Hash, KeyEqual> result;
-		for (size_type i{0}; i < real_size; ++i) {
-			result.content[i] = content[i];
-		}
-		result.real_size = real_size;
-		return result;
-	}
+/// std::unordered_multiset with room for N elements inside itself. They stay in
+/// the order in which they came, those with the same key side by side.
+CTC_EXPORT template <class Key, size_t N, class Hash = void,
+                     class KeyEqual = equal_to>
+struct unordered_multiset
+    : detail::hashed<detail::unordered_multiset_kind<Hash, KeyEqual>,
+                     unordered_multiset<Key, N, Hash, KeyEqual>, Key, Key, N,
+                     Hash, KeyEqual, true> {
+  using base = detail::hashed<detail::unordered_multiset_kind<Hash, KeyEqual>,
+                              unordered_multiset<Key, N, Hash, KeyEqual>, Key,
+                              Key, N, Hash, KeyEqual, true>;
+  using base::base;
+  using base::operator=;
+  unordered_multiset() = default;
+  /// A copy with another capacity.
+  template <size_t M>
+  constexpr unordered_multiset<Key, M, Hash, KeyEqual> with_capacity() const {
+    return {this->begin(), this->end(), 0, this->hash_function(),
+            this->key_eq()};
+  }
 };
 
-// equality: element-wise in stored order, across capacities (the
-// containers are insertion-ordered, and so is their equality)
-CTC_EXPORT template <typename Key, typename Value, size_t A, size_t B, typename Hash, typename KeyEqual> constexpr bool operator==(const unordered_map<Key, Value, A, Hash, KeyEqual> & lhs, const unordered_map<Key, Value, B, Hash, KeyEqual> & rhs) {
-	if (lhs.size() != rhs.size()) {
-		return false;
-	}
-	for (size_t i{0}; i < lhs.size(); ++i) {
-		if (!(lhs.content[i] == rhs.content[i])) {
-			return false;
-		}
-	}
-	return true;
-}
-CTC_EXPORT template <typename Key, typename Value, size_t A, size_t B, typename Hash, typename KeyEqual> constexpr bool operator==(const unordered_multimap<Key, Value, A, Hash, KeyEqual> & lhs, const unordered_multimap<Key, Value, B, Hash, KeyEqual> & rhs) {
-	if (lhs.size() != rhs.size()) {
-		return false;
-	}
-	for (size_t i{0}; i < lhs.size(); ++i) {
-		if (!(lhs.content[i] == rhs.content[i])) {
-			return false;
-		}
-	}
-	return true;
-}
+template <class T, class... More>
+unordered_set(T, More...) -> unordered_set<T, 1 + sizeof...(More)>;
+template <class T, class... More>
+unordered_multiset(T, More...) -> unordered_multiset<T, 1 + sizeof...(More)>;
+
+} // namespace ctc
+
+#endif
+#ifndef CTC_UNORDERED_MAP_HPP
+#define CTC_UNORDERED_MAP_HPP
+
+
+namespace ctc {
+
+namespace detail {
+template <class Hash, class KeyEqual> struct unordered_map_kind;
+template <class Hash, class KeyEqual> struct unordered_multimap_kind;
+} // namespace detail
+
+/// std::unordered_map with room for N elements inside itself. They stay in the
+/// order in which they came.
+CTC_EXPORT template <class Key, class Value, size_t N, class Hash = void,
+                     class KeyEqual = equal_to>
+struct unordered_map
+    : detail::hashed<detail::unordered_map_kind<Hash, KeyEqual>,
+                     unordered_map<Key, Value, N, Hash, KeyEqual>, Key,
+                     pair<Key, Value>, N, Hash, KeyEqual, false> {
+  using base = detail::hashed<detail::unordered_map_kind<Hash, KeyEqual>,
+                              unordered_map<Key, Value, N, Hash, KeyEqual>, Key,
+                              pair<Key, Value>, N, Hash, KeyEqual, false>;
+  using base::base;
+  using base::operator=;
+  unordered_map() = default;
+  /// Of several elements with the same key the last one stays, as if they were
+  /// assigned one after the other.
+  constexpr unordered_map(
+      std::initializer_list<pair<Key, Value>> list, size_t buckets = 0,
+      const typename base::hasher &hash = typename base::hasher(),
+      const KeyEqual &equal = KeyEqual())
+      : base(buckets, hash, equal) {
+    this->template insert_many_<true>(list.begin(), list.end());
+  }
+  /// A copy with another capacity.
+  template <size_t M>
+  constexpr unordered_map<Key, Value, M, Hash, KeyEqual> with_capacity() const {
+    return {this->begin(), this->end(), 0, this->hash_function(),
+            this->key_eq()};
+  }
+};
+
+/// std::unordered_multimap with room for N elements inside itself. They stay in
+/// the order in which they came, those with the same key side by side.
+CTC_EXPORT template <class Key, class Value, size_t N, class Hash = void,
+                     class KeyEqual = equal_to>
+struct unordered_multimap
+    : detail::hashed<detail::unordered_multimap_kind<Hash, KeyEqual>,
+                     unordered_multimap<Key, Value, N, Hash, KeyEqual>, Key,
+                     pair<Key, Value>, N, Hash, KeyEqual, true> {
+  using base = detail::hashed<detail::unordered_multimap_kind<Hash, KeyEqual>,
+                              unordered_multimap<Key, Value, N, Hash, KeyEqual>,
+                              Key, pair<Key, Value>, N, Hash, KeyEqual, true>;
+  using base::base;
+  using base::operator=;
+  using mapped_type = Value;
+  unordered_multimap() = default;
+  /// A copy with another capacity.
+  template <size_t M>
+  constexpr unordered_multimap<Key, Value, M, Hash, KeyEqual>
+  with_capacity() const {
+    return {this->begin(), this->end(), 0, this->hash_function(),
+            this->key_eq()};
+  }
+};
 
 } // namespace ctc
 
