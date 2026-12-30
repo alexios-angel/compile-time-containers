@@ -35,6 +35,11 @@ struct owner {
   }
 };
 
+struct nameless {
+  int value;
+  constexpr explicit nameless(int v) : value(v) {}
+};
+
 template <class Container>
 constexpr bool has(const Container &all, std::initializer_list<int> values) {
   const int *expected = values.begin();
@@ -119,6 +124,9 @@ constexpr int through_all_steps(int x) {
 #if !defined(__GNUC__) || defined(__clang__) || __GNUC__ > 10
 CHECK(with_keys<ctc::map<int, owner, 8>>());
 CHECK(with_keys<ctc::unordered_map<int, owner, 40>>());
+// Values without a default one, but nothing to do in their destructor.
+CHECK(ctc::map<int, nameless, 3>{{2, nameless(20)}}.at(2).value == 20);
+CHECK(ctc::vector<nameless, 3>{nameless(1), nameless(2)}.back().value == 2);
 CHECK(through_all_steps(-4) == 20);
 #endif
 
