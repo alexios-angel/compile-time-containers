@@ -8,12 +8,12 @@
 
 namespace ctc::detail {
 
-/// The smallest type that has the numbers from 0 to N.
+/// A type that has the numbers from 0 to N. One or two bytes would often be
+/// enough, but processors are slow to read what was just written in such small
+/// pieces: to put an element into a list and to take it out again took more
+/// than twice as long.
 template <size_t N>
-using number_upto =
-    choose<(N < 256), unsigned char,
-           choose<(N < 65536), unsigned short,
-                  choose<(N < 0xFFFFFFFF), unsigned int, size_t>>>;
+using number_upto = choose<(N < 0xFFFFFFFF), unsigned int, size_t>;
 
 /// Makes one sorted chain of two, and gives its first number. Of two equal ones
 /// that of a comes first. next[0] isn't used by any chain, so that it can be
@@ -54,7 +54,7 @@ template <class Number, size_t M>
 constexpr void close_gap(Number (&next)[M], size_t gone) {
   for (Number &number : next) {
     if (number > gone) {
-      --number;
+      number = static_cast<Number>(number - 1);
     }
   }
 }

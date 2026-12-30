@@ -28,7 +28,7 @@ template <class Base, class Self, class T> struct assignable : Base {
   }
   template <class Range> constexpr Self &assign_range(Range &&range) {
     this->me().clear();
-    append_range_(static_cast<Range &&>(range));
+    this->me().append_range_(static_cast<Range &&>(range));
     return this->me();
   }
   template <class Range> constexpr void append_range_(Range &&range) {
