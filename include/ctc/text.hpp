@@ -42,22 +42,26 @@ template <class CharT> constexpr bool is_blank(CharT unit) {
   return unit == CharT(' ') || (unit >= CharT('\t') && unit <= CharT('\r'));
 }
 
+template <class CharT> constexpr size_t count_letters(const CharT *text) {
+  size_t count = 0;
+  while (!(text[count] == CharT())) {
+    ++count;
+  }
+  return count;
+}
 template <class CharT> constexpr size_t length_of(const CharT *text) {
   if constexpr (is_same<CharT, char>) {
-#if defined(__GNUC__) && !defined(__clang__) // it can't work out the length of
-                                             // every text while compiling
-    if (!__builtin_is_constant_evaluated() ||
-        __builtin_constant_p(__builtin_strlen(text)))
-#endif
-    {
-      return __builtin_strlen(text);
+#if defined(__GNUC__) && !defined(__clang__)
+    // It can't work out the length of every text while compiling.
+    if (__builtin_is_constant_evaluated() &&
+        !__builtin_constant_p(__builtin_strlen(text))) {
+      return count_letters(text);
     }
+#endif
+    return __builtin_strlen(text);
+  } else {
+    return count_letters(text);
   }
-  size_t length = 0;
-  while (!(text[length] == CharT())) {
-    ++length;
-  }
-  return length;
 }
 
 /// The type of the letters of a text, or void for everything that isn't one.

@@ -131,15 +131,16 @@ struct keyed : Base {
     return this->me().find(key) != this->me().end();
   }
   template <class K = Key> constexpr size_t count(const K &key) const {
-    if constexpr (!Several) {
+    if constexpr (Several) {
+      const auto found = this->me().equal_range(key);
+      size_t number = 0;
+      for (auto it = found.first; it != found.second; ++it) {
+        ++number;
+      }
+      return number;
+    } else {
       return contains(key);
     }
-    const auto found = this->me().equal_range(key);
-    size_t number = 0;
-    for (auto it = found.first; it != found.second; ++it) {
-      ++number;
-    }
-    return number;
   }
 
   constexpr node_type extract(const_iterator where) {
