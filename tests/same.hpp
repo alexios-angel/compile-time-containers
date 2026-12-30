@@ -1055,6 +1055,17 @@ struct chosen {
   bool ordered, multi, map;
 };
 
+/// The first element with a key. If there are several, find() may give any of
+/// them, and the libraries don't agree which one.
+template <chosen const &Kind, class C>
+constexpr auto first_of(C &a, const typename C::key_type &key) {
+  if constexpr (Kind.multi && Kind.ordered) {
+    return a.find(key) == a.end() ? a.end() : a.lower_bound(key);
+  } else {
+    return a.find(key);
+  }
+}
+
 template <chosen const &Kind, class C>
 constexpr void associative_operation(unsigned what, C &a, C &b, random &r,
                                      digest &d) {
@@ -1132,7 +1143,7 @@ constexpr void associative_operation(unsigned what, C &a, C &b, random &r,
     }
     break;
   case 11: {
-    const auto found = a.find(typename C::key_type(key));
+    const auto found = first_of<Kind>(a, typename C::key_type(key));
     if (found != a.end()) {
       a.erase(found);
     }
@@ -1183,7 +1194,8 @@ constexpr void associative_operation(unsigned what, C &a, C &b, random &r,
 #endif
   default: {
     const auto &k = a;
-    note(k.find(typename C::key_type(key)));
+    note(first_of<Kind>(k, typename C::key_type(key)));
+    d.add(static_cast<u64>(k.find(typename C::key_type(key)) == k.end()));
     d.add(k.count(typename C::key_type(key)));
     const auto [first, last] = k.equal_range(typename C::key_type(key));
     d.add(static_cast<u64>(std::distance(first, last)));
