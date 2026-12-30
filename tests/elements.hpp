@@ -3,6 +3,7 @@
 #define CTC_TESTS_ELEMENTS_HPP
 
 #include <cstddef>
+#include <initializer_list>
 #include <type_traits>
 
 /// Counts how many are alive. It has no default constructor, and a moved-from
@@ -86,6 +87,14 @@ struct corner {
     return a.x != b.x ? a.x < b.x : a.y < b.y;
   }
 };
+
+/// Whether a container can be given a list of other elements.
+template <class Container>
+constexpr bool
+takes_a_list(std::initializer_list<typename Container::value_type> list) {
+  Container one{*list.begin()};
+  return &(one = list) == &one && one == Container(list);
+}
 
 /// Whether id can be an element while compiling: it takes __builtin_bit_cast,
 /// which GCC has since version 11.

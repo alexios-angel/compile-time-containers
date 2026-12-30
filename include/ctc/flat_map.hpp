@@ -180,6 +180,7 @@ struct flat_pairs : flat<sorted<Kind, Self, Key, pair<Key, Value>,
   using reference = pair<const Key &, Value &>;
   using const_reference = pair<const Key &, const Value &>;
   using base::base;
+  using base::operator=;
   using typename base::in_order;
   /// What extract() gives.
   struct containers {

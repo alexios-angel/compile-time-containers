@@ -216,6 +216,7 @@ struct keyed : Base {
 /// What a container has whose keys belong to exactly one value each.
 template <class Base, class Key, class T> struct mapping : Base {
   using mapped_type = decltype(T::second);
+  using Base::operator=;
   using typename Base::const_iterator;
   using typename Base::iterator;
   template <class K> using only_keys = typename Base::template only_keys<K>;
