@@ -7,10 +7,25 @@
 
 #include "same.hpp"
 
+#if defined(__GLIBCXX__) && __cplusplus > 201703L && defined(__clang__) &&     \
+    __clang_major__ == 16
+// clang 16 finds each comparison twice in the stack and the queue of GCC's
+// library. So it compares what is inside of them.
+template <class Adaptor> struct open : Adaptor {
+  friend bool operator==(const open &a, const open &b) { return a.c == b.c; }
+  friend bool operator<(const open &a, const open &b) { return a.c < b.c; }
+  friend bool operator<=(const open &a, const open &b) { return a.c <= b.c; }
+  friend bool operator>(const open &a, const open &b) { return a.c > b.c; }
+  friend bool operator>=(const open &a, const open &b) { return a.c >= b.c; }
+};
+#else
+template <class Adaptor> using open = Adaptor;
+#endif
+
 template <class T> using stack = ctc::stack<T, same::capacity>;
-template <class T> using std_stack = std::stack<T>;
+template <class T> using std_stack = open<std::stack<T>>;
 template <class T> using queue = ctc::queue<T, same::capacity>;
-template <class T> using std_queue = std::queue<T>;
+template <class T> using std_queue = open<std::queue<T>>;
 template <class T>
 using priority_queue = ctc::priority_queue<T, same::capacity>;
 template <class T> using std_priority_queue = std::priority_queue<T>;
