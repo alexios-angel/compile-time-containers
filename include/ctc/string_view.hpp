@@ -211,11 +211,9 @@ private:
 #if defined(__GNUC__) || defined(__clang__)
     if constexpr (is_narrow<CharT>) {
       if (!__builtin_is_constant_evaluated() && from < length()) {
-        const void *const found = __builtin_memchr(
-            here + from, static_cast<unsigned char>(unit), length() - from);
-        return found != nullptr ? static_cast<size_t>(
-                                      static_cast<const CharT *>(found) - here)
-                                : npos;
+        const auto *const found = static_cast<const CharT *>(texts::first_byte(
+            here + from, static_cast<unsigned char>(unit), length() - from));
+        return found != nullptr ? static_cast<size_t>(found - here) : npos;
       }
     }
 #endif

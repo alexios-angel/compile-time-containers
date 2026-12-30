@@ -2630,6 +2630,16 @@ template <class Stream>
 using reader =
     typename without_reference<decltype(some<Stream &>().unget())>::type;
 
+#if defined(__GNUC__) || defined(__clang__)
+/// Where a byte is, or a null pointer. This isn't constexpr, because as C++26
+/// GCC would work out the builtin while it reads the program, and add an offset
+/// of the text twice.
+inline const void *first_byte(const void *text, unsigned char byte,
+                              size_t size) noexcept {
+  return __builtin_memchr(text, byte, size);
+}
+#endif
+
 template <class T>
 inline constexpr bool is_narrow = is_whole_number<T> && sizeof(T) == 1;
 
@@ -4105,11 +4115,9 @@ private:
 #if defined(__GNUC__) || defined(__clang__)
     if constexpr (is_narrow<CharT>) {
       if (!__builtin_is_constant_evaluated() && from < length()) {
-        const void *const found = __builtin_memchr(
-            here + from, static_cast<unsigned char>(unit), length() - from);
-        return found != nullptr ? static_cast<size_t>(
-                                      static_cast<const CharT *>(found) - here)
-                                : npos;
+        const auto *const found = static_cast<const CharT *>(texts::first_byte(
+            here + from, static_cast<unsigned char>(unit), length() - from));
+        return found != nullptr ? static_cast<size_t>(found - here) : npos;
       }
     }
 #endif

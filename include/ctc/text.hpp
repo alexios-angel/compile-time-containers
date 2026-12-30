@@ -15,6 +15,16 @@ template <class Stream>
 using reader =
     typename without_reference<decltype(some<Stream &>().unget())>::type;
 
+#if defined(__GNUC__) || defined(__clang__)
+/// Where a byte is, or a null pointer. This isn't constexpr, because as C++26
+/// GCC would work out the builtin while it reads the program, and add an offset
+/// of the text twice.
+inline const void *first_byte(const void *text, unsigned char byte,
+                              size_t size) noexcept {
+  return __builtin_memchr(text, byte, size);
+}
+#endif
+
 template <class T>
 inline constexpr bool is_narrow = is_whole_number<T> && sizeof(T) == 1;
 
