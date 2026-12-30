@@ -39,33 +39,37 @@ struct list : detail::list_with_ends<list<T, N>, T, N> {
   constexpr const T &back() const { return this->item_(this->prev_[0]); }
   template <class... Arguments>
   constexpr T &emplace_back(Arguments &&...arguments) {
-    return this->item_(this->link_(0, static_cast<Arguments &&>(arguments)...));
+    return this->item_(this->link_(this->prev_[0], 0,
+                                   static_cast<Arguments &&>(arguments)...));
   }
-  constexpr void pop_back() { this->unlink_(this->prev_[0]); }
+  constexpr void pop_back() {
+    const size_t last = this->prev_[0];
+    this->unlink_(this->prev_[last], last);
+  }
 
   template <class... Arguments>
   constexpr iterator emplace(const_iterator where, Arguments &&...arguments) {
-    return {this,
-            this->link_(where.place, static_cast<Arguments &&>(arguments)...)};
+    return {this, this->link_(this->prev_[where.place], where.place,
+                              static_cast<Arguments &&>(arguments)...)};
   }
   using base::insert;
   constexpr iterator insert(const_iterator where, size_t count,
                             const T &value) {
-    return {this, this->insert_(where.place, count, value)};
+    return insert_in_front_of(where, count, value);
   }
   template <class It, class = detail::only_iterators<It>>
   constexpr iterator insert(const_iterator where, It from, It upto) {
-    return {this, this->insert_(where.place, from, upto)};
+    return insert_in_front_of(where, from, upto);
   }
   template <class Range>
   constexpr iterator insert_range(const_iterator where, Range &&range) {
-    return {this,
-            this->insert_range_(where.place, static_cast<Range &&>(range))};
+    return insert_in_front_of(where, static_cast<Range &&>(range));
   }
   using base::erase;
   constexpr iterator erase(const_iterator from, const_iterator upto) {
-    while (from != upto) {
-      this->unlink_((from++).place);
+    const size_t before = this->prev_[from.place];
+    while (this->next_[before] != upto.place) {
+      this->unlink_(before, this->next_[before]);
     }
     return {this, upto.place};
   }
@@ -89,11 +93,21 @@ struct list : detail::list_with_ends<list<T, N>, T, N> {
   }
   constexpr void splice(const_iterator where, list &other, const_iterator from,
                         const_iterator upto) {
-    this->splice_(where.place, other, from.place, upto.place);
+    this->splice_(this->prev_[where.place], where.place, other,
+                  other.prev_[from.place], from.place, upto.place);
   }
   constexpr void splice(const_iterator where, list &&other, const_iterator from,
                         const_iterator upto) {
     splice(where, other, from, upto);
+  }
+
+private:
+  /// Gives the first one of the new elements.
+  template <class... What>
+  constexpr iterator insert_in_front_of(const_iterator where, What &&...what) {
+    const size_t before = this->prev_[where.place];
+    this->insert_(before, static_cast<What &&>(what)...);
+    return {this, this->next_[before]};
   }
 };
 

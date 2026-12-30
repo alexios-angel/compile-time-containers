@@ -257,11 +257,22 @@ struct hashed : with_keys<hashed_base<Kind, Self, Key, T, Elements>, Self, Key,
       return false;
     }
     for (const T &element : elements_) {
-      if (other.count_of_(element) != (Several ? count_of_(element) : 1)) {
+      if (!other.has_(element, *this)) {
         return false;
       }
     }
     return true;
+  }
+  /// Whether an element is in here as often as in the container that it is
+  /// from.
+  template <class From>
+  constexpr bool has_(const T &element, const From &from) const {
+    if constexpr (Several) {
+      return count_of_(element) == from.count_of_(element);
+    } else {
+      const size_t at = spot_(this->key_of_(element)).at;
+      return at != 0 && elements_.item_(at) == element;
+    }
   }
   constexpr size_t count_of_(const T &element) const {
     size_t count = 0;
@@ -329,9 +340,13 @@ struct hashed : with_keys<hashed_base<Kind, Self, Key, T, Elements>, Self, Key,
   }
   template <class... Arguments>
   constexpr iterator make_at_(const spot &where, Arguments &&...arguments) {
+    size_t before = elements_.prev_[0], next = 0;
+    if (Several && where.taken) {
+      before = where.at;
+      next = elements_.next_[before];
+    }
     const size_t place =
-        elements_.link_(where.taken ? elements_.next_[where.at] : 0,
-                        static_cast<Arguments &&>(arguments)...);
+        elements_.link_(before, next, static_cast<Arguments &&>(arguments)...);
     if constexpr (hashes) {
       elements_.behind_[place] = elements_.head_[where.hash];
       elements_.head_[where.hash] = static_cast<number_upto<N>>(place);
@@ -362,7 +377,7 @@ struct hashed : with_keys<hashed_base<Kind, Self, Key, T, Elements>, Self, Key,
       }
       return next > place ? next - 1 : next;
     }
-    elements_.unlink_(place);
+    elements_.unlink_(elements_.prev_[place], place);
     return next;
   }
   template <bool Overwrite, class It>

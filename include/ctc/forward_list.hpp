@@ -38,9 +38,9 @@ struct forward_list
 
   /// The place in front of the first element, behind which something can be
   /// put.
-  constexpr iterator before_begin() noexcept { return {this, N + 1}; }
+  constexpr iterator before_begin() noexcept { return {this, this->start_}; }
   constexpr const_iterator before_begin() const noexcept {
-    return {this, N + 1};
+    return {this, this->start_};
   }
   constexpr const_iterator cbefore_begin() const noexcept {
     return before_begin();
@@ -49,7 +49,7 @@ struct forward_list
   template <class... Arguments>
   constexpr iterator emplace_after(const_iterator where,
                                    Arguments &&...arguments) {
-    return {this, this->link_(behind(where),
+    return {this, this->link_(where.place, this->next_[where.place],
                               static_cast<Arguments &&>(arguments)...)};
   }
   constexpr iterator insert_after(const_iterator where, const T &value) {
@@ -60,17 +60,11 @@ struct forward_list
   }
   constexpr iterator insert_after(const_iterator where, size_t count,
                                   const T &value) {
-    const size_t next = behind(where);
-    this->insert_(next, count, value);
-    return count == 0 ? iterator(this, where.place)
-                      : iterator(this, this->prev_[next]);
+    return {this, this->insert_(where.place, count, value)};
   }
   template <class It, class = detail::only_iterators<It>>
   constexpr iterator insert_after(const_iterator where, It from, It upto) {
-    const size_t next = behind(where), before = this->size_;
-    this->insert_(next, from, upto);
-    return before == this->size_ ? iterator(this, where.place)
-                                 : iterator(this, this->prev_[next]);
+    return {this, this->insert_(where.place, from, upto)};
   }
   constexpr iterator insert_after(const_iterator where,
                                   std::initializer_list<T> list) {
@@ -78,21 +72,18 @@ struct forward_list
   }
   template <class Range>
   constexpr iterator insert_range_after(const_iterator where, Range &&range) {
-    const size_t next = behind(where), before = this->size_;
-    this->insert_range_(next, static_cast<Range &&>(range));
-    return before == this->size_ ? iterator(this, where.place)
-                                 : iterator(this, this->prev_[next]);
+    return {this, this->insert_(where.place, static_cast<Range &&>(range))};
   }
   template <class Range> constexpr void prepend_range(Range &&range) {
-    this->insert_range_(this->next_[0], static_cast<Range &&>(range));
+    this->insert_(this->start_, static_cast<Range &&>(range));
   }
   constexpr iterator erase_after(const_iterator where) {
-    this->unlink_(behind(where));
-    return {this, behind(where)};
+    this->unlink_(where.place, this->next_[where.place]);
+    return {this, this->next_[where.place]};
   }
   constexpr iterator erase_after(const_iterator where, const_iterator upto) {
-    while (behind(where) != upto.place) {
-      this->unlink_(behind(where));
+    while (this->next_[where.place] != upto.place) {
+      this->unlink_(where.place, this->next_[where.place]);
     }
     return {this, upto.place};
   }
@@ -118,16 +109,12 @@ struct forward_list
   }
   constexpr void splice_after(const_iterator where, forward_list &other,
                               const_iterator before, const_iterator upto) {
-    this->splice_(behind(where), other, other.behind(before), upto.place);
+    this->splice_(where.place, this->next_[where.place], other, before.place,
+                  other.next_[before.place], upto.place);
   }
   constexpr void splice_after(const_iterator where, forward_list &&other,
                               const_iterator before, const_iterator upto) {
     splice_after(where, other, before, upto);
-  }
-
-private:
-  constexpr size_t behind(const_iterator where) const {
-    return this->next_[where.place > N ? 0 : where.place];
   }
 };
 
