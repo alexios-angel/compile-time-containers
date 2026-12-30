@@ -1783,7 +1783,7 @@ struct row : row_base<Kind, Self, T, N, Shape>,
   constexpr iterator erase(const_iterator from, const_iterator upto) {
     const size_t at = number_of_(from), many = static_cast<size_t>(upto - from);
     CTC_REQUIRE(many <= size_ - at,
-                "ctc: these aren't elements of the container");
+                "ctc: these are no elements of the container");
     if constexpr (is_ring) {
       if (!__builtin_is_constant_evaluated() && at < size_ - at - many) {
         shift_(many, 0, at);
@@ -4529,7 +4529,7 @@ constexpr Number read_number(basic_string_view<CharT> text, size_t *read,
   }
   read_system(text, base);
   CTC_REQUIRE(!text.empty() && digit_of(text.front()) < base,
-              "ctc: this text doesn't begin with a number");
+              "ctc: there is no number at the start of this text");
   const unsigned long long most =
       (~0ULL >> (64 - 8 * sizeof(Number) + has_sign)) + (has_sign && negative);
   unsigned long long value = 0;

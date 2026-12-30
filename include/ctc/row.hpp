@@ -241,7 +241,7 @@ struct row : row_base<Kind, Self, T, N, Shape>,
   constexpr iterator erase(const_iterator from, const_iterator upto) {
     const size_t at = number_of_(from), many = static_cast<size_t>(upto - from);
     CTC_REQUIRE(many <= size_ - at,
-                "ctc: these aren't elements of the container");
+                "ctc: these are no elements of the container");
     if constexpr (is_ring) {
       if (!__builtin_is_constant_evaluated() && at < size_ - at - many) {
         shift_(many, 0, at);
