@@ -128,6 +128,7 @@ See [Install](#install).
 | text | `ctc::string<N>`, and `ctc::string_view` to look at a part of one |
 | to look something up by its name or number | `ctc::map<Key, Value, N>` |
 | to know whether something is there | `ctc::set<Key, N>` |
+| the same, for code that is written for the flat containers of C++23 | `ctc::flat_set<Key, N>`, `ctc::flat_multiset<Key, N>` |
 | the same with very many lookups, or in the order in which things came | `ctc::unordered_map<Key, Value, N>`, `ctc::unordered_set<Key, N>` |
 | several values for one key | `ctc::multimap`, `ctc::multiset`, `ctc::unordered_multimap`, `ctc::unordered_multiset` |
 | to add and take away at both ends | `ctc::deque<T, N>` |
@@ -170,6 +171,16 @@ int main() {
 mul is fine
 div is unknown
 ```
+
+### Take over what is sorted already
+
+```c++
+constexpr int sorted[] = {1, 3, 5, 9};
+constexpr ctc::flat_set<int, 8> odd(ctc::sorted_unique, sorted, sorted + 4);
+std::cout << odd.contains(5) << odd.contains(6) << "\n"; // 10
+```
+
+A `ctc::set` is flat as well. This one has the functions of C++23's `std::flat_set`, such as `extract()` and `replace()`.
 
 ### Build a text
 
@@ -402,6 +413,7 @@ And this is there, but not quite the same:
 - **Pointers have no hash**, because the compiler doesn't know where things will be. An unordered container with
   pointers as keys looks at one after the other.
 - **A pointer to a member isn't a function** for `cfunction`. Use a lambda.
+- **`sorted_unique` and `sorted_equivalent` are looked at, not believed.** If it isn't true, the container sorts.
 - **`forward_list` knows its `size()`.**
 
 ### C++17 and C++20
