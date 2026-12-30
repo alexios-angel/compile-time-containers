@@ -106,8 +106,8 @@ extern "C" __declspec(noreturn) void __fastfail(unsigned int);
 #endif
 
 // Where an element is made. Only the operator new of std works while compiling,
-// and only since C++26. Before, ctc has its own one, because the header of the
-// other costs as much as a third of all of ctc.
+// and only since C++26. Before, ctc has its own one, so that nobody pays for
+// another header.
 #if CTC_STANDARD > 202302L
 #define CTC_AT(...) static_cast<void *>(__VA_ARGS__)
 #else
@@ -138,8 +138,8 @@ extern "C" __declspec(noreturn) void __fastfail(unsigned int);
   (static_cast<::ctc::size_t>(holds) * (number))
 #endif
 
-/// Ends the program or the compilation if the caller broke a promise. A
-/// function would take five times as many steps while compiling.
+/// Ends the program or the compilation if the caller broke a promise. It isn't
+/// a function, because each call takes steps of its own while compiling.
 #define CTC_REQUIRE(holds, otherwise)                                          \
   ((holds) ? static_cast<void>(0) : ::ctc::detail::demand(false, otherwise))
 
