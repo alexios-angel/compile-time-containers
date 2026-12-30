@@ -21,8 +21,9 @@ template <> struct first_place<false> {
   static constexpr size_t first_ = 0;
 };
 
-/// An iterator of a ring. It knows the ring, because only that knows which one
-/// of two places comes first.
+/// An iterator of a ring. It counts on behind the last place, and only looks
+/// for the real one when somebody wants the element. So no step of a loop has
+/// to wait for the one before.
 template <class Ring, class T>
 struct ring_iterator : jumps<ring_iterator<Ring, T>> {
   using value_type = typename without_const<T>::type;
@@ -39,25 +40,25 @@ struct ring_iterator : jumps<ring_iterator<Ring, T>> {
   constexpr ring_iterator(const ring_iterator<Other, value_type> &other)
       : ring(other.ring), place(other.place) {}
 
-  constexpr T &operator*() const { return ring->places_.items[place]; }
-  constexpr T *operator->() const { return ring->places_.items + place; }
+  constexpr T &operator*() const {
+    return ring->places_.items[Ring::wrapped_(place)];
+  }
+  constexpr T *operator->() const { return __builtin_addressof(**this); }
   constexpr ring_iterator &operator++() {
-    place = Ring::wrapped_(place + 1);
+    ++place;
     return *this;
   }
   constexpr ring_iterator &operator--() {
-    place = Ring::wrapped_(place + Ring::room - 1);
+    --place;
     return *this;
   }
   constexpr ring_iterator &operator+=(ptrdiff_t by) {
-    place = Ring::wrapped_(
-        place + static_cast<size_t>(
-                    by < 0 ? by + static_cast<ptrdiff_t>(Ring::room) : by));
+    place += static_cast<size_t>(by);
     return *this;
   }
   friend constexpr bool operator==(const ring_iterator &a,
                                    const ring_iterator &b) {
-    return a.place == b.place;
+    return Ring::wrapped_(a.place) == Ring::wrapped_(b.place);
   }
   friend constexpr ptrdiff_t operator-(const ring_iterator &a,
                                        const ring_iterator &b) {
@@ -108,14 +109,14 @@ struct row : row_base<Kind, Self, T, N, Shape>,
   }
   constexpr iterator end() noexcept {
     if constexpr (is_ring) {
-      return {this, place_(size_)};
+      return {this, this->first_ + size_};
     } else {
       return places_.items + size_;
     }
   }
   constexpr const_iterator end() const noexcept {
     if constexpr (is_ring) {
-      return {this, place_(size_)};
+      return {this, this->first_ + size_};
     } else {
       return places_.items + size_;
     }
@@ -138,8 +139,14 @@ struct row : row_base<Kind, Self, T, N, Shape>,
   }
   constexpr T &at(size_t index) { return (*this)[index]; }
   constexpr const T &at(size_t index) const { return (*this)[index]; }
-  constexpr T &front() { return (*this)[0]; }
-  constexpr const T &front() const { return (*this)[0]; }
+  constexpr T &front() {
+    CTC_REQUIRE(size_ > 0, "ctc: the container is empty");
+    return places_.items[this->first_];
+  }
+  constexpr const T &front() const {
+    CTC_REQUIRE(size_ > 0, "ctc: the container is empty");
+    return places_.items[this->first_];
+  }
   constexpr T &back() { return (*this)[size_ - 1]; }
   constexpr const T &back() const { return (*this)[size_ - 1]; }
 
@@ -254,6 +261,25 @@ struct row : row_base<Kind, Self, T, N, Shape>,
     cut_(kept);
   }
 
+  /// A ring is compared piece by piece, where bytes are enough.
+  template <class Other> constexpr bool same_as_(const Other &other) const {
+    if constexpr (!is_ring || !compares_as_bytes<T>) {
+      return equal(*this, other);
+    } else {
+      size_t left = size_;
+      bool same = size_ == other.size_;
+      while (same && left > 0) {
+        const size_t a = place_(size_ - left), b = other.place_(size_ - left);
+        const size_t further =
+            room - a < Other::room - b ? room - a : Other::room - b;
+        const size_t piece = left < further ? left : further;
+        same = same_bytes(places_.items + a, other.places_.items + b, piece);
+        left -= piece;
+      }
+      return same;
+    }
+  }
+
   /// Copies or moves the elements of another one into this one, which is empty.
   constexpr void take_(const row &other) {
     append_(other.begin(), other.end());
@@ -266,13 +292,13 @@ struct row : row_base<Kind, Self, T, N, Shape>,
   }
 
   static constexpr size_t wrapped_(size_t place) noexcept {
-    return !is_ring || place < room ? place : place - room;
+    return is_ring && CTC_GUESSED(place >= room) ? place - room : place;
   }
   constexpr size_t place_(size_t index) const noexcept {
     return wrapped_(this->first_ + index);
   }
   constexpr size_t index_(size_t place) const noexcept {
-    return wrapped_(place + room - this->first_);
+    return wrapped_(place - this->first_);
   }
   constexpr T &element_(size_t index) noexcept {
     return places_.items[is_ring ? place_(index) : index];
