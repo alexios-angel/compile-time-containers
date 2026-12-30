@@ -425,6 +425,7 @@ time, the same mistake ends the program at once, instead of overwriting somethin
 | `ctc: more letters than the capacity` | give the string more room |
 | something about steps, operations or loop iterations | your function does much. Raise the limit: `-fconstexpr-steps=` (clang), `-fconstexpr-ops-limit=` and `-fconstexpr-loop-limit=` (GCC), `/constexpr:steps` (MSVC) |
 | a type isn't structural | what you give to a template may only have public members, and so may its elements |
+| `failure was caused by cast of object of dynamic type` (MSVC) | your container lies in another one. [Take another function, or a copy](#containers-in-containers-with-msvc) |
 
 ## What you can rely on
 
@@ -618,6 +619,34 @@ ctc is a folder of headers, and has no dependencies.
 | AppleClang | Xcode 16 and newer | C++17 and later |
 
 CI builds and tests all of these, so its badge at the top says whether they work today.
+
+#### Containers in containers with MSVC
+
+While compiling, MSVC refuses some functions of a container that lies in another one or in an array. Take another
+function, or change a copy and put it back:
+
+```c++
+constexpr auto rows = [] {
+  ctc::vector<ctc::vector<int, 4>, 3> all{{1}, {2}};
+  all[1].emplace_back(3); // MSVC refuses all[1].push_back(3)
+  auto copy = all[1];
+  copy.insert(copy.begin(), 0);
+  all[1] = copy;
+  return all;
+}();
+std::cout << rows[1].size() << "\n"; // 3
+```
+
+| It takes | It refuses |
+|---|---|
+| `emplace_back`, `emplace_front`, `pop_back`, `resize`, `clear`, `=` with another container | `push_back`, `push_front`, `push`, `assign`, `= {...}`, `swap`, `insert` and `erase` of one element |
+| `[]` with a number, `front`, `back`, `data`, `size`, `empty`, `find`, loops | `[]` and `at` with a key, `contains`, `count`, `full`, `rbegin`, `cbegin` |
+| `+=`, `append`, `insert`, `assign`, `==` and `<` of strings | `==` and `<` of other containers |
+
+At run time everything works. So does a container that is a member of what lies there, such as the value of a `map`.
+
+MSVC 14.29 also says `call of undefined function` if the first to move a `flat_map` while compiling is a `switch` in a
+template. An `if` works.
 
 ## For experts
 

@@ -72,6 +72,9 @@ endif()
 # Programs that must not compile. The first line of each is a part of what the
 # compiler has to say.
 file(GLOB sources CONFIGURE_DEPENDS refused/*.cpp)
+if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+  list(FILTER sources EXCLUDE REGEX "refused/nested") # which is right
+endif()
 foreach(source IN LISTS sources)
   get_filename_component(name ${source} NAME_WE)
   file(STRINGS ${source} says LIMIT_COUNT 1)
