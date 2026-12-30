@@ -48,9 +48,9 @@ SOFTWARE.
 #else
 #define CTC_EXPORT
 #ifdef CTC_STD_HEADER
-// Another header that declares what ctc uses of std: initializer_list, in C++17
-// also the tags of iterators, and from C++26 on the placement form of operator
-// new.
+// Another header that declares what ctc uses of std: initializer_list and byte,
+// in C++17 also the tags of iterators, and from C++26 on the placement form of
+// operator new. tests/without-std/std.hpp is one.
 #include CTC_STD_HEADER
 #else
 #include <cstddef> // std::byte
