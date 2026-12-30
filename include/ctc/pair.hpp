@@ -42,19 +42,19 @@ constexpr pair<First, Second> make_pair(First first, Second second) {
   return {static_cast<First &&>(first), static_cast<Second &&>(second)};
 }
 
-CTC_EXPORT template <size_t I, class First, class Second>
+CTC_EXPORT template <size_t Index, class First, class Second>
 constexpr auto &get(pair<First, Second> &from) {
-  static_assert(I < 2, "ctc: a pair has two parts");
-  if constexpr (I == 0) {
+  static_assert(Index < 2, "ctc: a pair has two parts");
+  if constexpr (Index == 0) {
     return from.first;
   } else {
     return from.second;
   }
 }
-CTC_EXPORT template <size_t I, class First, class Second>
+CTC_EXPORT template <size_t Index, class First, class Second>
 constexpr const auto &get(const pair<First, Second> &from) {
-  static_assert(I < 2, "ctc: a pair has two parts");
-  if constexpr (I == 0) {
+  static_assert(Index < 2, "ctc: a pair has two parts");
+  if constexpr (Index == 0) {
     return from.first;
   } else {
     return from.second;

@@ -131,9 +131,9 @@ struct reverse_iterator
     ++current;
     return *this;
   }
-  template <class I = It>
+  template <class Same = It>
   constexpr auto operator+=(difference_type by)
-      -> decltype(detail::some<I &>() += by, *this) {
+      -> decltype(detail::some<Same &>() += by, *this) {
     current += -by;
     return *this;
   }

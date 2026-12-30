@@ -185,25 +185,25 @@ template <size_t...> struct numbers {};
 using eight = numbers<0, 1, 2, 3, 4, 5, 6, 7>;
 using sixteen = numbers<0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15>;
 
-template <class T, size_t M, size_t... I>
+template <class T, size_t M, size_t... Index>
 constexpr void copy_some(T (&all)[M], size_t to, const T *from,
-                         numbers<I...> /*how many*/) {
-  ((all[to + I] = from[I]), ...);
+                         numbers<Index...> /*how many*/) {
+  ((all[to + Index] = from[Index]), ...);
 }
-template <class T, size_t M, size_t... I>
+template <class T, size_t M, size_t... Index>
 constexpr void fill_some(T (&all)[M], size_t from, const T &value,
-                         numbers<I...> /*how many*/) {
-  ((all[from + I] = value), ...);
+                         numbers<Index...> /*how many*/) {
+  ((all[from + Index] = value), ...);
 }
-template <class T, size_t M, size_t... I>
+template <class T, size_t M, size_t... Index>
 constexpr void slide_some_down(T (&all)[M], size_t to, size_t from,
-                               numbers<I...> /*how many*/) {
-  ((all[to + I] = all[from + I]), ...);
+                               numbers<Index...> /*how many*/) {
+  ((all[to + Index] = all[from + Index]), ...);
 }
-template <class T, size_t M, size_t... I>
+template <class T, size_t M, size_t... Index>
 constexpr void slide_some_up(T (&all)[M], size_t to, size_t from,
-                             numbers<I...> /*how many*/) {
-  ((all[to - I] = all[from - I]), ...);
+                             numbers<Index...> /*how many*/) {
+  ((all[to - Index] = all[from - Index]), ...);
 }
 
 /// Copies elements into places that aren't used, from a pointer or from another

@@ -161,7 +161,7 @@ private:
       }
     }
     CTC_CONSTEXPR_20 void copy_to(cfunction &other) const override {
-      other.hold(F(function));
+      other.hold(static_cast<F>(function));
     }
     CTC_CONSTEXPR_20 void move_to(cfunction &other) noexcept override {
       other.hold(static_cast<F &&>(function));
@@ -178,7 +178,7 @@ private:
   template <class F> CTC_CONSTEXPR_20 void hold(F &&function) {
     if constexpr (sizeof(holder<F>) <= sizeof(room_) &&
                   alignof(holder<F>) <= alignof(void *) &&
-                  noexcept(F(static_cast<F &&>(function)))) {
+                  noexcept(static_cast<F>(static_cast<F &&>(function)))) {
       if (!__builtin_is_constant_evaluated()) {
         function_ =
             ::new (CTC_AT(room_)) holder<F>(static_cast<F &&>(function));

@@ -98,13 +98,13 @@ CTC_EXPORT template <class T, size_t N> struct array {
 template <class T, class... More>
 array(T, More...) -> array<T, 1 + sizeof...(More)>;
 
-CTC_EXPORT template <size_t I, class T, size_t N>
+CTC_EXPORT template <size_t Index, class T, size_t N>
 constexpr T &get(array<T, N> &from) {
-  return from[I];
+  return from[Index];
 }
-CTC_EXPORT template <size_t I, class T, size_t N>
+CTC_EXPORT template <size_t Index, class T, size_t N>
 constexpr const T &get(const array<T, N> &from) {
-  return from[I];
+  return from[Index];
 }
 
 /// An array from one of the language.
