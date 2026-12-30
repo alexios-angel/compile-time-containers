@@ -152,18 +152,29 @@ private:
     CTC_CONSTEXPR_20 explicit holder(F &&from)
         : function(static_cast<F &&>(from)) {}
     CTC_CONSTEXPR_20 explicit holder(const F &from) : function(from) {}
+    /// While compiling, MSVC takes `this` in a virtual function for the
+    /// callable alone, which has no function. A cast from there finds the whole
+    /// holder. GCC 10 can only do that if it has seen the way down, so both
+    /// casts are here.
+    static constexpr holder &whole(holder &self) noexcept {
+      return static_cast<holder &>(static_cast<callable &>(self));
+    }
+    static constexpr const holder &whole(const holder &self) noexcept {
+      return static_cast<const holder &>(static_cast<const callable &>(self));
+    }
     CTC_CONSTEXPR_20 R call(Arguments &&...arguments) override {
+      F &f = whole(*this).function;
       if constexpr (detail::is_same<R, void>) {
-        static_cast<void>(function(static_cast<Arguments &&>(arguments)...));
+        static_cast<void>(f(static_cast<Arguments &&>(arguments)...));
       } else {
-        return function(static_cast<Arguments &&>(arguments)...);
+        return f(static_cast<Arguments &&>(arguments)...);
       }
     }
     CTC_CONSTEXPR_20 void copy_to(cfunction &other) const override {
-      other.hold(static_cast<F>(function));
+      other.hold(static_cast<F>(whole(*this).function));
     }
     CTC_CONSTEXPR_20 void move_to(cfunction &other) noexcept override {
-      other.hold(static_cast<F &&>(function));
+      other.hold(static_cast<F &&>(whole(*this).function));
     }
     CTC_CONSTEXPR_20 void end(bool is_elsewhere) noexcept override {
       if (is_elsewhere) {
