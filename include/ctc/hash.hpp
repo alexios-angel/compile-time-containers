@@ -83,8 +83,10 @@ CTC_EXPORT struct hash {
           static_cast<const detail::texts::letter_of<Key> *>(key),
           detail::texts::length_of<detail::texts::letter_of<Key>>(key)));
     } else {
-      return static_cast<size_t>(
-          detail::mixed((*this)(key.first), (*this)(key.second)));
+      // Mixed twice, or (1, 2) and (2, 1) would be the same, and all pairs
+      // of two equal parts, too.
+      const auto first = detail::mixed((*this)(key.first), 1);
+      return static_cast<size_t>(detail::mixed(first, (*this)(key.second)));
     }
   }
 };
