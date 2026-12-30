@@ -134,13 +134,18 @@ template <class Self, class CharT, class Base> struct questions : Base {
   }
   constexpr size_t rfind(const wanted<CharT> &what,
                          size_t from = npos) const noexcept {
-    if (what.text.size() > length()) {
+    const size_t size = what.text.size();
+    if (size > length()) {
       return npos;
     }
-    for (size_t at = earlier(from, length() - what.text.size()) + 1; at > 0;
-         --at) {
-      if (same_bytes(this->me().data() + (at - 1), what.text.data(),
-                     what.text.size())) {
+    const size_t last = earlier(from, length() - size);
+    if (size == 0) {
+      return last;
+    }
+    const CharT *const data = this->me().data();
+    for (size_t at = last + 1; at > 0; --at) {
+      if (data[at - 1] == what.text.data()[0] &&
+          same_bytes(data + (at - 1), what.text.data(), size)) {
         return at - 1;
       }
     }
