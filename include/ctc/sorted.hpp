@@ -136,13 +136,16 @@ struct sorted
     const auto &compare = this->get_();
     const auto &all = elements_.places_.items;
     size_t at = 0;
-    // No branch depends on the elements, because nobody could foresee it.
-    for (size_t rest = elements_.size_, half = (rest + 1) / 2; rest > 0;
-         rest -= half, half = (rest + 1) / 2) {
-      at += (Behind ? !compare(wanted, this->key_of_(all[at + half - 1]))
-                    : compare(this->key_of_(all[at + half - 1]), wanted))
-                ? half
-                : 0;
+    for (size_t rest = elements_.size_; rest > 0;) {
+      const size_t half = rest / 2;
+      if (CTC_GUESSED(Behind
+                          ? !compare(wanted, this->key_of_(all[at + half]))
+                          : compare(this->key_of_(all[at + half]), wanted))) {
+        at += half + 1;
+        rest -= half + 1;
+      } else {
+        rest = half;
+      }
     }
     return at;
   }
