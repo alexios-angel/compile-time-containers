@@ -37,6 +37,14 @@ CTC_EXPORT template <class First, class Second> struct pair {
 
 template <class First, class Second> pair(First, Second) -> pair<First, Second>;
 
+namespace detail {
+/// If there is no gap beside its parts.
+template <class A, class B>
+inline constexpr bool compares_as_bytes<pair<A, B>> =
+    compares_as_bytes<A> && compares_as_bytes<B> &&
+    sizeof(pair<A, B>) == sizeof(A) + sizeof(B);
+} // namespace detail
+
 CTC_EXPORT template <class First, class Second>
 constexpr pair<First, Second> make_pair(First first, Second second) {
   return {static_cast<First &&>(first), static_cast<Second &&>(second)};
