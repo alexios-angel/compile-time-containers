@@ -118,9 +118,8 @@ template <class Core> struct constructors : Core {
 } // namespace detail
 
 /// Takes away all elements that are equal to a value, and gives their number.
-CTC_EXPORT template <class Kind, class Self, class T, class It, class ConstIt,
-                     class Value = T>
-constexpr size_t erase(detail::sequence<Kind, Self, T, It, ConstIt> &from,
+CTC_EXPORT template <class Base, class Self, class T, class Value = T>
+constexpr size_t erase(detail::assignable<Base, Self, T> &from,
                        const Value &value) {
   return erase_if(from,
                   [&value](const T &element) { return element == value; });

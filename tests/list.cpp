@@ -55,6 +55,7 @@ CHECK(AFTER(l.prepend_range(L{4, 5}); l.append_range(L{6})) ==
       L{4, 5, 1, 2, 3, 6});
 CHECK(AFTER(erase(l, 2)) == L{1, 3} &&
       AFTER(erase_if(l, [](int x) { return x < 3; })) == L{3});
+CHECK(FORWARD_AFTER(l.push_front(2); erase(l, 2)) == F{1, 3});
 CHECK(L{1, 2} < L{1, 3} && L{1, 2} == ctc::list<int, 2>{1, 2} &&
       ctc::list<int, 2>(L{1, 2}).full());
 
