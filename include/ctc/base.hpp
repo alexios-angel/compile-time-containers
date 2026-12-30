@@ -198,6 +198,13 @@ template <class T> using bare = typename without_reference<T>::type;
 /// Some value of a type, for expressions that are never worked out.
 template <class T> T &&some() noexcept;
 
+/// Whether an element can be moved, and never throws then. It is asked for
+/// every container, also when its elements can only stay where they are.
+template <class T, class = void> inline constexpr bool can_move_quietly = false;
+template <class T>
+inline constexpr bool can_move_quietly<T, decltype(void(T(some<T>())))> =
+    noexcept(T(some<T>()));
+
 template <class T> constexpr bool accepts(const T & /*value*/) noexcept {
   return true;
 }

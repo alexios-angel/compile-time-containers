@@ -42,7 +42,7 @@ struct container : comparable<Kind, Self> {
   using const_pointer = const T *;
   using iterator = It;
   using const_iterator = ConstIt;
-  static constexpr bool moves_quietly = noexcept(T(some<T>()));
+  static constexpr bool moves_quietly = can_move_quietly<T>;
 
   [[nodiscard]] constexpr bool empty() const noexcept {
     return me().begin() == me().end();
