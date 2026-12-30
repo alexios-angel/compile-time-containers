@@ -105,6 +105,14 @@ constexpr int ids() {
   return v[0].value * 10 + v[1].value;
 }
 CHECK(ids() == 45);
+
+constexpr int defaults() {
+  ctc::vector<strict, 4> v;
+  v.emplace_back(4);
+  v.resize(2);
+  return v[0].value * 10 + v[1].value;
+}
+CHECK(defaults() == 43);
 #endif
 
 #if __cplusplus >= 202002L

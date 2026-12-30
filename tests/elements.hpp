@@ -77,6 +77,14 @@ struct id {
   constexpr explicit id(int v) : value(v) {}
 };
 
+/// Has a default, but says that nobody gets it by accident: an array of these
+/// can't start with {}.
+struct strict {
+  int value;
+  constexpr explicit strict() : value(3) {}
+  constexpr explicit strict(int v) : value(v) {}
+};
+
 /// Can be a template argument, and its default isn't zero.
 struct corner {
   int x = 3, y = 4;

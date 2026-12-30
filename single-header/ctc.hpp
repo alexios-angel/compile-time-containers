@@ -721,10 +721,14 @@ enum class spare : unsigned char {
   nothing,
 };
 
+/// Whether the compiler can work out a T{}, and an array can start with {} for
+/// each element, which takes a constructor that isn't explicit. The second one
+/// is only asked for its type: MSVC 14.29 can't work out a call with braces.
 template <class T, class = void>
 inline constexpr bool has_constant_default = false;
 template <class T>
-inline constexpr bool has_constant_default<T, when<accepts<T>({})>> = true;
+inline constexpr bool has_constant_default<
+    T, when<accepts<T>(T{}), decltype(void(accepts<T>({})))>> = true;
 
 template <class T> inline constexpr bool is_pair = false;
 template <class A, class B> inline constexpr bool is_pair<pair<A, B>> = true;
@@ -752,8 +756,9 @@ template <class T> constexpr T zeroed() {
 template <class T, class = void>
 inline constexpr bool has_constant_zero = false;
 template <class T>
-inline constexpr bool has_constant_zero<
-    T, when<__is_trivially_copyable(T) && accepts<T>(zeroed<T>())>> = true;
+inline constexpr bool
+    has_constant_zero<T, decltype(void(only_if<accepts<T>(zeroed<T>())>()))> =
+        true;
 #else
 template <class T> T zeroed();
 template <class T> inline constexpr bool has_constant_zero = false;
@@ -783,14 +788,14 @@ inline constexpr bool always_filled =
 /// new one is assigned to it, also if elements have to be destroyed. At run
 /// time none is made too early. Large containers don't do so, because the
 /// compiler would fill all global ones.
-template <class T, size_t M, class = void>
-inline constexpr bool filled_while_compiling = false;
 #if CTC_STANDARD > 201703L
 template <class T, size_t M>
-inline constexpr bool filled_while_compiling<
-    T, M,
-    when<(M <= 5000) && __is_assignable(T &, T) &&
-         spare_of<T> == spare::nothing && has_default<T>()>> = true;
+inline constexpr bool filled_while_compiling =
+    M <= 5000 && __is_assignable(T &, T) && spare_of<T> == spare::nothing &&
+    has_default<T>();
+#else
+template <class T, size_t M>
+inline constexpr bool filled_while_compiling = false;
 #endif
 
 /// How many places there are for so many elements. An array has at least one.
