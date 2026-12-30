@@ -188,4 +188,12 @@ CHECK_RUNNING(finds_after_copies<ctc::unordered_map<int, std::string, 100>>());
 CHECK_RUNNING(
     finds_after_copies<ctc::unordered_multimap<int, std::string, 9>>());
 
+// Both parts of a pair count, and so does their order.
+constexpr ctc::size_t hash_of(int a, int b) {
+  return ctc::hash()(ctc::pair<int, int>{a, b});
+}
+CHECK(hash_of(1, 2) == hash_of(1, 2) && hash_of(1, 2) != hash_of(1, 3) &&
+      hash_of(1, 2) != hash_of(3, 2) && hash_of(1, 2) != hash_of(2, 1) &&
+      hash_of(1, 1) != hash_of(2, 2));
+
 int main() { return check::all(); }
