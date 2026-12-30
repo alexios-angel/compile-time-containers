@@ -87,7 +87,7 @@ constexpr Number read_number(basic_string_view<CharT> text, size_t *read,
   }
   read_system(text, base);
   CTC_REQUIRE(!text.empty() && digit_of(text.front()) < base,
-              "ctc: this text doesn't begin with a number");
+              "ctc: there is no number at the start of this text");
   const unsigned long long most =
       (~0ULL >> (64 - 8 * sizeof(Number) + has_sign)) + (has_sign && negative);
   unsigned long long value = 0;
