@@ -1,7 +1,7 @@
 # the suite is static_asserts: compiling a test IS running it
 add_custom_target(ctc-test ALL)
 
-file(GLOB test-sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp")
+file(GLOB test-sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cxx20/*.cpp")
 
 # tests with a main() run; the rest are static_assert suites where
 # compiling is the test

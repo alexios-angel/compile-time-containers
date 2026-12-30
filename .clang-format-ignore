@@ -1,6 +1,6 @@
 # Made by a program, or kept as it was.
 single-header/*
-tests/*.cpp
+tests/cxx20/*
 
 # Older than this format. Each leaves the list when it is next rewritten.
 ctc.cppm
