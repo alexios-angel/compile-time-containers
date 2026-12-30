@@ -125,6 +125,21 @@ static_assert(same_argument<without_some<ctc::unordered_set<int, 5>>(),
                             ctc::unordered_set<int, 5>{1, 3}>);
 static_assert(same_argument<without_some<ctc::unordered_set<int, 50>>(),
                             ctc::unordered_set<int, 50>{1, 3}>);
+template <class Set> constexpr Set without_every_third(bool never_there) {
+  Set s;
+  for (int i = 0; i < 40; ++i) {
+    if (!never_there || i % 3 != 0) {
+      s.insert(i);
+    }
+  }
+  for (int i = 0; i < 40; i += 3) {
+    s.erase(i);
+  }
+  return s;
+}
+static_assert(
+    same_argument<without_every_third<ctc::unordered_multiset<int, 50>>(false),
+                  without_every_third<ctc::unordered_multiset<int, 50>>(true)>);
 #endif
 
 /// Elements that own memory are copied one by one, and are found in the copy,

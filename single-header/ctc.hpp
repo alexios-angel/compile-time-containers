@@ -4955,6 +4955,24 @@ template <size_t N, bool Hashes> struct buckets {
   static constexpr size_t of_(size_t hash) noexcept {
     return static_cast<size_t>(hash * 0x9E3779B97F4A7C15ULL >> (64 - digits));
   }
+  /// The elements behind one that is gone have moved. These are new arrays,
+  /// because GCC up to 14 tells a number that became 0 from one that always
+  /// was, and then equal containers would be different template arguments.
+  constexpr void take_out_(size_t gone) {
+    buckets made;
+    for (size_t i = 0; i < count; ++i) {
+      if (const size_t at = head_[i]; at != 0) {
+        made.head_[i] = static_cast<number_upto<N>>(at - (at > gone ? 1 : 0));
+      }
+    }
+    for (size_t i = 1; i <= N; ++i) {
+      if (const size_t at = behind_[i]; at != 0) {
+        made.behind_[i - (i > gone ? 1 : 0)] =
+            static_cast<number_upto<N>>(at - (at > gone ? 1 : 0));
+      }
+    }
+    *this = made;
+  }
 };
 template <size_t N> struct buckets<N, false> {
   static constexpr size_t count = 1;
@@ -5306,10 +5324,7 @@ struct hashed : with_keys<hashed_base<Kind, Self, Key, T, Elements>, Self, Key,
     if (__builtin_is_constant_evaluated()) {
       elements_.close_(place);
       if constexpr (hashes) {
-        slide(elements_.behind_, place, place + 1, N - place);
-        elements_.behind_[N] = 0;
-        close_gap(elements_.behind_, place);
-        close_gap(elements_.head_, place);
+        elements_.take_out_(place);
       }
       return next > place ? next - 1 : next;
     }
