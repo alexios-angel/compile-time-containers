@@ -267,7 +267,7 @@ constexpr int sum(ctc::span<const int> numbers) {
 
 int main() {
   constexpr ctc::array<int, 5> five{1, 2, 3, 4, 5};
-  constexpr ctc::span all(five);
+  ctc::span all(five);
   std::cout << sum(five) << " " << sum(all.first(2)) << " " << sum(all.last(2)) << " " << sum(all.subspan(1, 3)) << "\n"; // 15 3 9 9
 }
 ```
