@@ -52,6 +52,16 @@ CHECK(ctc::u16string_view(u"abc").find(u'c') == 2 &&
 CHECK(V("a\0b", 3).size() == 3 && V("a\0b", 3).find('b') == 2 &&
       V("a\0b", 3) != "a");
 
+CHECK(V() == V() && V() == "" && V().compare("") == 0 && V() < V("a") &&
+      V("ab").starts_with(V()) && V("ab").ends_with(V()) &&
+      V("ab").rfind(V()) == 2);
+V nothing, nothing_else; // not const, so that no compiler knows them
+bool is_the_same_and_null(V a, V b) {
+  const bool same = a == b && a.compare(b) == 0;
+  return same && a.data() == nullptr;
+}
+CHECK_RUNNING(is_the_same_and_null(nothing, nothing_else));
+
 constexpr V without_ends(V text) {
   text.remove_prefix(1);
   text.remove_suffix(2);

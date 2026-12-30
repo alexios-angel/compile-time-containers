@@ -300,7 +300,8 @@ constexpr bool same_elements(A a, B b, size_t count) {
 template <class T>
 constexpr bool same_bytes(const T *a, const T *b, size_t count) {
   if (compares_as_bytes<T> && !__builtin_is_constant_evaluated()) {
-    return __builtin_memcmp(a, b, count * sizeof(T)) == 0;
+    // An empty view may be a null pointer, and memcmp() must not get one.
+    return count == 0 || __builtin_memcmp(a, b, count * sizeof(T)) == 0;
   }
   return same_elements(a, b, count);
 }
@@ -967,7 +968,9 @@ constexpr void copy_to(T (&all)[M], size_t to, It from, size_t many) {
   constexpr bool is_near = is_same<It, T *> || is_same<It, const T *>;
   if constexpr (is_near && __is_trivially_copyable(T)) {
     if (CTC_CAN_MOVE_MEMORY()) {
-      CTC_MOVE_MEMORY(static_cast<void *>(all + to), from, many * sizeof(T));
+      // An empty view may be a null pointer, and memmove() must not get one.
+      CTC_MOVE_MEMORY(static_cast<void *>(all + to), many == 0 ? all : from,
+                      many * sizeof(T));
       return;
     }
   }
@@ -2186,7 +2189,7 @@ private:
   static constexpr int first_difference(const CharT *a, const CharT *b,
                                         size_t size) {
     if (is_narrow<CharT> && !__builtin_is_constant_evaluated()) {
-      return __builtin_memcmp(a, b, size);
+      return size == 0 ? 0 : __builtin_memcmp(a, b, size);
     }
     for (; size > 0; --size, ++a, ++b) {
       if (comes_first(*a, *b)) {

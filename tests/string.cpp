@@ -64,6 +64,10 @@ CHECK(AFTER(erase(s, 'l')) == "heo" &&
       AFTER(erase_if(s, [](char c) { return c > 'h'; })) == "he");
 CHECK(AFTER(char out[3]{}; s.copy(out, 2, 1); s = out) == "el");
 
+// A view of nothing may be a null pointer, and nothing is read from there.
+CHECK(AFTER(s.append(ctc::string_view())) == "hello" &&
+      AFTER(s.insert(1, ctc::string_view())) == "hello" &&
+      AFTER(s = ctc::string_view()).empty());
 // The string itself, or a part of it, can be put into it, although its letters
 // move then.
 CHECK(AFTER(s.insert(2, s)) == "hehellollo" &&

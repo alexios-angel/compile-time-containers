@@ -23,6 +23,9 @@ template <class Change> constexpr V after(V v, Change change) {
 CHECK(V{}.empty() && V{}.size() == 0 && V{}.capacity() == 8 &&
       V{}.max_size() == 8);
 CHECK(V(3, 7) == V{7, 7, 7} && V(3) == V{0, 0, 0} && V{3, 7} != V(3, 7));
+constexpr const int *none = nullptr;
+CHECK(V(none, none).empty() &&
+      AFTER(v.insert(v.begin(), none, none)) == V{1, 2, 3});
 CHECK(V{1, 2, 3} != V{1, 2, 4} && V{1, 2, 3} != V{4, 2, 3});
 CHECK(AFTER(v.push_back(4)) == V{1, 2, 3, 4});
 CHECK(AFTER(v.emplace_back(4) = 5) == V{1, 2, 3, 5});
