@@ -831,295 +831,1451 @@ template <typename T, typename... U> array(T, U...) -> array<T, 1 + sizeof...(U)
 } // namespace ctc
 
 #endif
-#ifndef CTC__VECTOR__HPP
-#define CTC__VECTOR__HPP
+#ifndef CTC_VECTOR_HPP
+#define CTC_VECTOR_HPP
+
+// Elements side by side: what vector, inplace_vector, string and deque are made
+// of.
+#ifndef CTC_ROW_HPP
+#define CTC_ROW_HPP
+
+// What the containers share whose elements stay in the order in which they were
+// put.
+#ifndef CTC_SEQUENCE_HPP
+#define CTC_SEQUENCE_HPP
+
+// What all containers have, written once: the names of their types, the members
+// and functions that follow from others, and the comparisons.
+//
+// Members that end with an underscore belong to ctc itself. They are public,
+// because only a class without private members can be a template argument.
+#ifndef CTC_CONTAINER_HPP
+#define CTC_CONTAINER_HPP
+
+// How two containers are compared: element by element.
+#ifndef CTC_COMPARE_HPP
+#define CTC_COMPARE_HPP
 
 
-#ifndef CTC_IN_A_MODULE
-#include <initializer_list>
-#include <type_traits>
+namespace ctc::detail {
+
+/// Whether two rows of elements are the same.
+template <class A, class B>
+constexpr bool same_elements(A a, B b, size_t count) {
+  for (; count > 0; --count) {
+    if (!(*a == *b)) {
+      return false;
+    }
+    ++a;
+    ++b;
+  }
+  return true;
+}
+template <class T>
+constexpr bool same_bytes(const T *a, const T *b, size_t count) {
+  if (compares_as_bytes<T> && !__builtin_is_constant_evaluated()) {
+    return __builtin_memcmp(a, b, count * sizeof(T)) == 0;
+  }
+  return same_elements(a, b, count);
+}
+
+template <class A, class B> constexpr bool equal(const A &a, const B &b) {
+  if (a.size() != b.size()) {
+    return false;
+  }
+  if constexpr (is_same<decltype(a.begin()), decltype(b.begin())> &&
+                is_pointer<decltype(a.begin())>) {
+    return same_bytes(a.begin(), b.begin(), a.size());
+  } else {
+    return same_elements(a.begin(), b.begin(), a.size());
+  }
+}
+
+template <class A, class B> constexpr bool less_than(const A &a, const B &b) {
+  auto other = b.begin();
+  const auto upto = b.end();
+  for (const auto &element : a) {
+    if (other == upto || *other < element) {
+      return false;
+    }
+    if (element < *other) {
+      return true;
+    }
+    ++other;
+  }
+  return other != upto;
+}
+
+#if CTC_STANDARD >= 202002L
+/// The elements decide what the result is, and <compare> has to be included for
+/// it, as for every <=>.
+template <class A, class B>
+constexpr auto three_way(const A &a, const B &b)
+    -> decltype(*a.begin() <=> *b.begin()) {
+  using number =
+      choose<sizeof(A) != 0, int,
+             A>; // an int that the compiler doesn't look at before this is used
+  auto other = b.begin();
+  const auto upto = b.end();
+  for (const auto &element : a) {
+    if (other == upto) {
+      return number(1) <=> number(0);
+    }
+    if (const auto order = element <=> *other; order != 0) {
+      return order;
+    }
+    ++other;
+  }
+  return number(other == upto) <=> number(1);
+}
 #endif
 
-// A fixed-capacity constexpr vector (an inplace_vector that stays a
-// structural type). The elements live in a plain public array, so a
-// vector built in constant evaluation can be a non-type template
-// parameter and can persist to runtime in static storage.
+} // namespace ctc::detail
+
+#endif
+// The parts of iterators: the operators that follow from others, and iterators
+// that go backwards.
+#ifndef CTC_ITERATOR_HPP
+#define CTC_ITERATOR_HPP
+
 
 namespace ctc {
 
-CTC_EXPORT template <typename T, size_t N> struct vector {
-	// the whole array exists up front, so elements must themselves be
-	// default-constructible (the price of staying a structural type -
-	// union tricks would lose NTTP support)
-	static_assert(std::is_default_constructible_v<T>, "ctc::vector<T, N> requires a default-constructible T");
+namespace detail {
 
-	using value_type = T;
-	using size_type = size_t;
-	using reference = T &;
-	using const_reference = const T &;
-	using iterator = T *;
-	using const_iterator = const T *;
+// std works out the category of an iterator from what it can do, but only since
+// C++20. Before, it has to be told.
+#if CTC_STANDARD >= 202002L
+struct one_way {};
+struct counted_way {};
+struct two_ways {};
+struct any_way {};
+#else
+struct one_way {
+  using iterator_category = std::forward_iterator_tag;
+};
+struct counted_way : one_way {};
+struct two_ways {
+  using iterator_category = std::bidirectional_iterator_tag;
+};
+struct any_way {
+  using iterator_category = std::random_access_iterator_tag;
+};
+#endif
 
-	// every slot past size() is kept equal to T{} by the mutators, so
-	// equal contents mean equivalent template arguments when a value is
-	// used as an NTTP (template-argument equivalence compares every
-	// array element, not just the first size() elements).
-	T content[N ? N : 1]{};
-	size_type real_size{0};
-
-	constexpr vector() noexcept = default;
-
-	constexpr vector(std::initializer_list<T> init) {
-		if (init.size() > N) {
-			detail::precondition_violated("ctc::vector: content does not fit the capacity");
-		}
-		for (const T & element : init) {
-			content[real_size++] = element;
-		}
-	}
-
-	constexpr vector(size_type count, const T & value) {
-		if (count > N) {
-			detail::precondition_violated("ctc::vector: content does not fit the capacity");
-		}
-		for (size_type i{0}; i < count; ++i) {
-			content[i] = value;
-		}
-		real_size = count;
-	}
-
-	constexpr vector(const T * from, size_type count) {
-		if (count > N) {
-			detail::precondition_violated("ctc::vector: content does not fit the capacity");
-		}
-		for (size_type i{0}; i < count; ++i) {
-			content[i] = from[i];
-		}
-		real_size = count;
-	}
-
-	// from another capacity (checked to fit)
-	template <size_t M> requires (M != N) explicit constexpr vector(const vector<T, M> & other): vector{other.data(), other.size()} { }
-
-	// observers
-	constexpr size_type size() const noexcept {
-		return real_size;
-	}
-	static constexpr size_type capacity() noexcept {
-		return N;
-	}
-	static constexpr size_type max_size() noexcept {
-		return N;
-	}
-	constexpr bool empty() const noexcept {
-		return real_size == 0;
-	}
-	constexpr bool full() const noexcept {
-		return real_size == N;
-	}
-
-	// element access
-	constexpr T * data() noexcept {
-		return content;
-	}
-	constexpr const T * data() const noexcept {
-		return content;
-	}
-	constexpr reference operator[](size_type i) noexcept {
-		if (i >= real_size) {
-			detail::precondition_violated("ctc::vector: index out of range");
-		}
-		return content[i];
-	}
-	constexpr const_reference operator[](size_type i) const noexcept {
-		if (i >= real_size) {
-			detail::precondition_violated("ctc::vector: index out of range");
-		}
-		return content[i];
-	}
-	constexpr reference at(size_type i) noexcept {
-		return (*this)[i];
-	}
-	constexpr const_reference at(size_type i) const noexcept {
-		return (*this)[i];
-	}
-	constexpr reference front() noexcept {
-		return (*this)[0];
-	}
-	constexpr const_reference front() const noexcept {
-		return (*this)[0];
-	}
-	constexpr reference back() noexcept {
-		if (real_size == 0) {
-			detail::precondition_violated("ctc::vector: back() on an empty vector");
-		}
-		return content[real_size - 1];
-	}
-	constexpr const_reference back() const noexcept {
-		if (real_size == 0) {
-			detail::precondition_violated("ctc::vector: back() on an empty vector");
-		}
-		return content[real_size - 1];
-	}
-
-	// iteration
-	constexpr iterator begin() noexcept {
-		return content;
-	}
-	constexpr const_iterator begin() const noexcept {
-		return content;
-	}
-	constexpr iterator end() noexcept {
-		return content + real_size;
-	}
-	constexpr const_iterator end() const noexcept {
-		return content + real_size;
-	}
-	constexpr const_iterator cbegin() const noexcept {
-		return begin();
-	}
-	constexpr const_iterator cend() const noexcept {
-		return end();
-	}
-
-	// mutation (every vacated slot is reset to T{}, see `content`)
-	constexpr void push_back(const T & value) {
-		if (real_size == N) {
-			detail::precondition_violated("ctc::vector: push_back on a full vector");
-		}
-		content[real_size++] = value;
-	}
-	template <typename... Args> constexpr reference emplace_back(Args &&... args) {
-		if (real_size == N) {
-			detail::precondition_violated("ctc::vector: emplace_back on a full vector");
-		}
-		content[real_size] = T{static_cast<Args &&>(args)...};
-		return content[real_size++];
-	}
-	constexpr void pop_back() {
-		if (real_size == 0) {
-			detail::precondition_violated("ctc::vector: pop_back on an empty vector");
-		}
-		content[--real_size] = T{};
-	}
-	constexpr void clear() {
-		for (size_type i{0}; i < real_size; ++i) {
-			content[i] = T{};
-		}
-		real_size = 0;
-	}
-	constexpr void resize(size_type count, const T & value = T{}) {
-		if (count > N) {
-			detail::precondition_violated("ctc::vector: resize beyond the capacity");
-		}
-		for (size_type i{real_size}; i < count; ++i) {
-			content[i] = value;
-		}
-		for (size_type i{count}; i < real_size; ++i) {
-			content[i] = T{};
-		}
-		real_size = count;
-	}
-	constexpr iterator insert(const_iterator position, const T & value) {
-		if (real_size == N) {
-			detail::precondition_violated("ctc::vector: insert into a full vector");
-		}
-		const size_type index = static_cast<size_type>(position - content);
-		for (size_type i{real_size}; i > index; --i) {
-			content[i] = content[i - 1];
-		}
-		content[index] = value;
-		++real_size;
-		return content + index;
-	}
-	constexpr iterator erase(const_iterator position) {
-		const size_type index = static_cast<size_type>(position - content);
-		if (index >= real_size) {
-			detail::precondition_violated("ctc::vector: erase position out of range");
-		}
-		for (size_type i{index}; i + 1 < real_size; ++i) {
-			content[i] = content[i + 1];
-		}
-		content[--real_size] = T{};
-		return content + index;
-	}
-
-	// a copy with a different capacity (checked to fit; shrunk<V>()
-	// right-sizes to exactly size())
-	template <size_t M> constexpr vector<T, M> with_capacity() const {
-		if (real_size > M) {
-			detail::precondition_violated("ctc::vector: content does not fit the new capacity");
-		}
-		vector<T, M> result;
-		for (size_type i{0}; i < real_size; ++i) {
-			result.content[i] = content[i];
-		}
-		result.real_size = real_size;
-		return result;
-	}
+/// The other operators of an iterator that has ++, -- and ==.
+template <class Self, class Category = two_ways> struct steps : Category {
+  friend constexpr Self operator++(Self &it, int) {
+    Self before = it;
+    ++it;
+    return before;
+  }
+  friend constexpr Self operator--(Self &it, int) {
+    Self before = it;
+    --it;
+    return before;
+  }
+  friend constexpr bool operator!=(const Self &a, const Self &b) {
+    return !(a == b);
+  }
 };
 
-// equality: element-wise, across capacities
-CTC_EXPORT template <typename T, size_t A, size_t B> constexpr bool operator==(const vector<T, A> & lhs, const vector<T, B> & rhs) {
-	if (lhs.size() != rhs.size()) {
-		return false;
-	}
-	for (size_t i{0}; i < lhs.size(); ++i) {
-		if (!(lhs[i] == rhs[i])) {
-			return false;
-		}
-	}
-	return true;
+/// The other operators of an iterator that has +=, * and the distance to
+/// another one as well.
+template <class Self> struct jumps : steps<Self, any_way> {
+  friend constexpr Self &operator-=(Self &it, ptrdiff_t by) {
+    return it += -by;
+  }
+  friend constexpr Self operator+(Self it, ptrdiff_t by) { return it += by; }
+  friend constexpr Self operator+(ptrdiff_t by, Self it) { return it += by; }
+  friend constexpr Self operator-(Self it, ptrdiff_t by) { return it += -by; }
+  friend constexpr bool operator<(const Self &a, const Self &b) {
+    return a - b < 0;
+  }
+  friend constexpr bool operator>(const Self &a, const Self &b) {
+    return a - b > 0;
+  }
+  friend constexpr bool operator<=(const Self &a, const Self &b) {
+    return a - b <= 0;
+  }
+  friend constexpr bool operator>=(const Self &a, const Self &b) {
+    return a - b >= 0;
+  }
+  constexpr decltype(auto) operator[](ptrdiff_t by) const {
+    return *(static_cast<const Self &>(*this) + by);
+  }
+};
+
+template <class It, class = void> inline constexpr bool can_jump = false;
+template <class It>
+inline constexpr bool can_jump<It, decltype(void(some<It &>() += 1))> = true;
+
+template <class It> struct value_behind {
+  using type = typename It::value_type;
+  using pointer = typename It::pointer;
+};
+template <class T> struct value_behind<T *> {
+  using type = typename without_const<T>::type;
+  using pointer = T *;
+};
+
+} // namespace detail
+
+/// Goes the other way as the iterator that it is made from, and stands in front
+/// of its element.
+CTC_EXPORT template <class It>
+struct reverse_iterator
+    : detail::choose<detail::can_jump<It>, detail::jumps<reverse_iterator<It>>,
+                     detail::steps<reverse_iterator<It>>> {
+  using iterator_type = It;
+  using value_type = typename detail::value_behind<It>::type;
+  using difference_type = detail::ptrdiff_t;
+  using reference = decltype(*detail::some<const It &>());
+  using pointer = typename detail::value_behind<It>::pointer;
+
+  It current{};
+
+  constexpr reverse_iterator() = default;
+  constexpr explicit reverse_iterator(It it) : current(it) {}
+  template <class Other,
+            class = detail::when<__is_constructible(It, const Other &) &&
+                                 !detail::is_same<It, Other>>>
+  constexpr reverse_iterator(const reverse_iterator<Other> &other)
+      : current(other.current) {}
+
+  constexpr It base() const { return current; }
+  constexpr reference operator*() const {
+    It it = current;
+    return *--it;
+  }
+  constexpr pointer operator->() const {
+    It it = current;
+    --it;
+    if constexpr (detail::is_same<It, pointer>) {
+      return it;
+    } else {
+      return it.operator->();
+    }
+  }
+  constexpr reverse_iterator &operator++() {
+    --current;
+    return *this;
+  }
+  constexpr reverse_iterator &operator--() {
+    ++current;
+    return *this;
+  }
+  template <class I = It>
+  constexpr auto operator+=(difference_type by)
+      -> decltype(detail::some<I &>() += by, *this) {
+    current += -by;
+    return *this;
+  }
+  friend constexpr bool operator==(const reverse_iterator &a,
+                                   const reverse_iterator &b) {
+    return a.current == b.current;
+  }
+  friend constexpr auto operator-(const reverse_iterator &a,
+                                  const reverse_iterator &b) {
+    return b.current - a.current;
+  }
+};
+
+} // namespace ctc
+
+#endif
+// How a container keeps elements inside itself: places for them, and what it
+// takes to fill, move and empty those. It works alike while compiling and at
+// run time, and for every type of element.
+#ifndef CTC_STORAGE_HPP
+#define CTC_STORAGE_HPP
+
+
+namespace ctc::detail {
+
+/// What is in a place that isn't used.
+enum class spare {
+  value, // T{}
+  zero, // an element whose bytes are zero, as the compiler can't work out a T{}
+  bytes, // no element, but it can be copied and forgotten as bytes are
+  nothing
+};
+
+template <class T, class = void>
+inline constexpr bool has_constant_default = false;
+template <class T>
+inline constexpr bool has_constant_default<T, when<accepts<T>({})>> = true;
+
+template <size_t Size> struct zeros {
+  unsigned char all[Size]{};
+};
+
+#if defined(__clang__) || defined(_MSC_VER) || __GNUC__ >= 11
+template <class T> constexpr T zeroed() {
+  return __builtin_bit_cast(T, zeros<sizeof(T)>{});
+}
+template <class T, class = void>
+inline constexpr bool has_constant_zero = false;
+template <class T>
+inline constexpr bool has_constant_zero<
+    T, when<__is_trivially_copyable(T) && accepts<T>(zeroed<T>())>> = true;
+#else
+template <class T> T zeroed();
+template <class T> inline constexpr bool has_constant_zero = false;
+#endif
+
+template <class T> constexpr spare choose_spare() {
+  if constexpr (!CTC_IS_TRIVIALLY_DESTRUCTIBLE(T)) {
+    return spare::nothing;
+  } else if constexpr (__is_assignable(T &, T) && has_constant_default<T>) {
+    return spare::value;
+  } else if constexpr (__is_trivially_copyable(T) && __is_constructible(T, T)) {
+    return __is_assignable(T &, T) && has_constant_zero<T> ? spare::zero
+                                                           : spare::bytes;
+  } else {
+    return spare::nothing;
+  }
+}
+template <class T> inline constexpr spare spare_of = choose_spare<T>();
+
+/// Whether there is always an element in a place, so that a new one is given to
+/// it by an assignment.
+template <class T>
+inline constexpr bool always_filled =
+    spare_of<T> == spare::value || spare_of<T> == spare::zero;
+
+/// Memory for elements. All members are public, because only then a container
+/// can be a template argument.
+template <class T, size_t N, spare = spare_of<T>> struct places {
+  T items[N + (N == 0)]{};
+  static constexpr places make() noexcept { return places(); }
+};
+
+template <class T, size_t N> struct places<T, N, spare::zero> {
+  T items[N + (N == 0)];
+  static constexpr places make() noexcept { return zeroed<places>(); }
+};
+
+template <class T, size_t N> struct places<T, N, spare::bytes> {
+  union {
+    char none;
+    T items[N + (N == 0)];
+  };
+  constexpr places() noexcept : none() {}
+  static constexpr places make() noexcept { return places(); }
+};
+
+template <class T, size_t N> struct places<T, N, spare::nothing> {
+  union {
+    char none;
+    T items[N + (N == 0)];
+  };
+  constexpr places() noexcept : none() {}
+  places(const places &) = delete;
+  places &operator=(const places &) = delete;
+  CTC_CONSTEXPR_20 ~places() {}
+  static constexpr places make() noexcept { return places(); }
+};
+
+template <class T> inline constexpr bool is_pair = false;
+template <class A, class B> inline constexpr bool is_pair<pair<A, B>> = true;
+
+template <class T, class First, class... Rest>
+constexpr T make_parts(First &&first, Rest &&...rest);
+
+/// An element, made from arguments. Parentheses don't fit an aggregate before
+/// C++20, so that one is made with braces. The first part of a pair is made
+/// from the first argument, and the second one from all others.
+template <class T, class... Arguments>
+constexpr T make(Arguments &&...arguments) {
+  if constexpr (__is_constructible(T, Arguments...)) {
+    return T(static_cast<Arguments &&>(arguments)...);
+  } else if constexpr (is_pair<T>) {
+    return make_parts<T>(static_cast<Arguments &&>(arguments)...);
+  } else {
+    return T{static_cast<Arguments &&>(arguments)...};
+  }
+}
+template <class T, class First, class... Rest>
+constexpr T make_parts(First &&first, Rest &&...rest) {
+  return {make<decltype(T::first)>(static_cast<First &&>(first)),
+          make<decltype(T::second)>(static_cast<Rest &&>(rest)...)};
+}
+
+// The functions below take the array of a container and numbers of places in
+// it. They never take pointers, because GCC keeps something in memory for every
+// pointer that it works out while compiling, and those are gigabytes in the
+// end.
+
+/// Whether the only argument can be given to an element that is there already.
+template <class T, class... Arguments>
+inline constexpr bool is_new_value = false;
+template <class T, class Argument>
+inline constexpr bool is_new_value<T, Argument> =
+    is_same<bare<Argument>, T> && __is_assignable(T &, Argument);
+
+/// Makes an element in a place that isn't used.
+template <class T, size_t M, class... Arguments>
+constexpr void put(T (&all)[M], size_t at, Arguments &&...arguments) {
+  if constexpr (!always_filled<T>) {
+    ::new (CTC_AT(all + at))
+        T(make<T>(static_cast<Arguments &&>(arguments)...));
+  } else if constexpr (is_new_value<T, Arguments...>) {
+    ((all[at] = static_cast<Arguments &&>(arguments)), ...);
+  } else {
+    all[at] = make<T>(static_cast<Arguments &&>(arguments)...);
+  }
+}
+
+/// What is in a place that isn't used, if something always is.
+template <class T> constexpr T unused() {
+  if constexpr (spare_of<T> == spare::value) {
+    return T{};
+  } else {
+    return zeroed<T>();
+  }
+}
+
+/// Ends the life of elements. While compiling, their places are as new after
+/// that, so that containers with the same elements are the same template
+/// argument.
+template <class T, size_t M>
+constexpr void vacate(T (&all)[M], size_t from, size_t upto) {
+  if constexpr (spare_of<T> == spare::nothing) {
+    for (; from < upto; ++from) {
+      all[from].~T();
+    }
+  } else if constexpr (always_filled<T>) {
+    if (!__builtin_is_constant_evaluated()) {
+      return;
+    }
+    for (; from < upto; ++from) {
+      all[from] = unused<T>();
+    }
+  }
+}
+
+template <size_t...> struct numbers {};
+using eight = numbers<0, 1, 2, 3, 4, 5, 6, 7>;
+using sixteen = numbers<0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15>;
+
+template <class T, size_t M, size_t... I>
+constexpr void copy_some(T (&all)[M], size_t to, const T *from,
+                         numbers<I...> /*how many*/) {
+  ((all[to + I] = from[I]), ...);
+}
+template <class T, size_t M, size_t... I>
+constexpr void fill_some(T (&all)[M], size_t from, const T &value,
+                         numbers<I...> /*how many*/) {
+  ((all[from + I] = value), ...);
+}
+template <class T, size_t M, size_t... I>
+constexpr void slide_some_down(T (&all)[M], size_t to, size_t from,
+                               numbers<I...> /*how many*/) {
+  ((all[to + I] = all[from + I]), ...);
+}
+template <class T, size_t M, size_t... I>
+constexpr void slide_some_up(T (&all)[M], size_t to, size_t from,
+                             numbers<I...> /*how many*/) {
+  ((all[to - I] = all[from - I]), ...);
+}
+
+/// Copies elements into places that aren't used, from a pointer or from another
+/// iterator that can jump.
+template <class T, size_t M, class It>
+constexpr void copy_to(T (&all)[M], size_t to, It from, size_t many) {
+  constexpr bool is_near = is_same<It, T *> || is_same<It, const T *>;
+  if constexpr (is_near && __is_trivially_copyable(T)) {
+    if (CTC_CAN_MOVE_MEMORY()) {
+      return CTC_MOVE_MEMORY(static_cast<void *>(all + to), from,
+                             many * sizeof(T));
+    }
+  }
+  if constexpr (is_near && always_filled<T>) {
+    for (; many >= 8; many -= 8, to += 8, from += 8) {
+      copy_some(all, to, from, eight());
+    }
+    for (; many > 0; --many) {
+      all[to++] = *from++;
+    }
+  } else {
+    for (; many > 0; --many) {
+      put(all, to++, *from++);
+    }
+  }
+}
+
+/// Makes copies of a value in places that aren't used.
+template <class T, size_t M>
+constexpr void fill(T (&all)[M], size_t from, size_t many, const T &value) {
+  if constexpr (always_filled<T>) {
+    for (; many >= 8; many -= 8, from += 8) {
+      fill_some(all, from, value, eight());
+    }
+    for (; many > 0; --many) {
+      all[from++] = value;
+    }
+  } else {
+    for (; many > 0; --many) {
+      put(all, from++, value);
+    }
+  }
+}
+
+/// Before version 16, GCC needs up to 300 bytes for each pair that it copies
+/// while compiling and nearly none for its members, but these take twice as
+/// many steps. So large containers save memory there, and small ones save
+/// steps.
+#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ < 16
+template <class T, size_t M>
+inline constexpr bool by_members = is_pair<T> && M > 2000;
+#else
+template <class T, size_t M> inline constexpr bool by_members = false;
+#endif
+
+/// Moves one element to another place.
+template <class T, size_t M>
+constexpr void slide_one(T (&all)[M], size_t to, size_t from) {
+  if constexpr (by_members<T, M>) {
+    all[to].first = static_cast<decltype(T::first) &&>(all[from].first);
+    all[to].second = static_cast<decltype(T::second) &&>(all[from].second);
+  } else {
+    all[to] = static_cast<T &&>(all[from]);
+  }
+}
+
+// What the compiler has to do for one element is little against what a loop
+// costs it, so that it moves many at once.
+template <class T, size_t M>
+inline constexpr bool many_at_once =
+    __is_trivially_copyable(T) && !by_members<T, M>;
+template <class T, size_t M>
+constexpr void slide_down(T (&all)[M], size_t to, size_t from, size_t many) {
+  if constexpr (many_at_once<T, M>) {
+    for (; many >= 16; many -= 16, to += 16, from += 16) {
+      slide_some_down(all, to, from, sixteen());
+    }
+  }
+  for (; many > 0; --many) {
+    slide_one(all, to++, from++);
+  }
+}
+template <class T, size_t M>
+constexpr void slide_up(T (&all)[M], size_t to, size_t from, size_t many) {
+  if constexpr (many_at_once<T, M>) {
+    for (; many >= 16; many -= 16) {
+      slide_some_up(all, to + many - 1, from + many - 1, sixteen());
+    }
+  }
+  for (; many > 0; --many) {
+    slide_one(all, to + many - 1, from + many - 1);
+  }
+}
+
+/// Moves elements to places where others are or spare ones, which may be some
+/// of their own.
+template <class T, size_t M>
+constexpr void slide(T (&all)[M], size_t to, size_t from, size_t many) {
+  if constexpr (__is_trivially_copyable(T)) {
+    if (CTC_CAN_MOVE_MEMORY()) {
+      return CTC_MOVE_MEMORY(static_cast<void *>(all + to), all + from,
+                             many * sizeof(T));
+    }
+  }
+  if (to < from) {
+    slide_down(all, to, from, many);
+  } else {
+    slide_up(all, to, from, many);
+  }
+}
+
+/// Elements of a container in the opposite order. They are asked for by their
+/// number, so that it can be anyone.
+template <class Row>
+constexpr void reverse(Row &row, size_t from, size_t upto) {
+  for (; from + 1 < upto; ++from) {
+    exchange(row.element_(from), row.element_(--upto));
+  }
+}
+
+/// Swaps two pieces that follow each other.
+template <class Row>
+constexpr void rotate(Row &row, size_t from, size_t middle, size_t upto) {
+  reverse(row, from, middle);
+  reverse(row, middle, upto);
+  reverse(row, from, upto);
+}
+
+/// What a container needs whose elements can't be copied and destroyed all at
+/// once: it does so one by one. Core has clear() and take_(), which gets the
+/// elements of another one.
+template <class Core> struct owner : Core {
+  using Core::Core;
+  owner() = default;
+  constexpr owner(const owner &other) : owner() { this->take_(other); }
+  constexpr owner(owner &&other) noexcept(Core::moves_quietly) : owner() {
+    this->take_(static_cast<owner &&>(other));
+  }
+  constexpr owner &operator=(const owner &other) {
+    if (this != &other) {
+      this->clear();
+      this->take_(other);
+    }
+    return *this;
+  }
+  constexpr owner &operator=(owner &&other) noexcept(Core::moves_quietly) {
+    if (this != &other) {
+      this->clear();
+      this->take_(static_cast<owner &&>(other));
+    }
+    return *this;
+  }
+  CTC_CONSTEXPR_20 ~owner() { this->clear(); }
+};
+/// Only elements that need it get one, as every base class makes the compiler
+/// take one more step for each element.
+template <class Core, class T>
+using owned = choose<spare_of<T> != spare::nothing, Core, owner<Core>>;
+
+} // namespace ctc::detail
+
+#endif
+
+namespace ctc {
+
+namespace detail {
+
+/// The base of everything that can be compared element by element. Kind is a
+/// name that containers share which can be compared with each other, whatever
+/// their capacities are, and Self is the container itself.
+template <class Kind, class Self> struct comparable {
+  /// What is compared: the container, or another one that it is made of. A
+  /// container without an order deletes this one, and has a same_as_() of its
+  /// own.
+  constexpr const Self &compared_() const noexcept {
+    return static_cast<const Self &>(*this);
+  }
+  template <class Other> constexpr bool same_as_(const Other &other) const {
+    return equal(static_cast<const Self &>(*this).compared_(),
+                 other.compared_());
+  }
+};
+
+/// The base of every container.
+template <class Kind, class Self, class T, class It, class ConstIt = It>
+struct container : comparable<Kind, Self> {
+  using value_type = T;
+  using size_type = size_t;
+  using difference_type = ptrdiff_t;
+  using reference = T &;
+  using const_reference = const T &;
+  using pointer = T *;
+  using const_pointer = const T *;
+  using iterator = It;
+  using const_iterator = ConstIt;
+  static constexpr bool moves_quietly = noexcept(T(some<T>()));
+
+  [[nodiscard]] constexpr bool empty() const noexcept {
+    return me().begin() == me().end();
+  }
+  /// Whether there is no room for another element.
+  [[nodiscard]] constexpr bool full() const noexcept {
+    return me().size() == Self::capacity();
+  }
+  static constexpr size_t max_size() noexcept { return Self::capacity(); }
+  constexpr ConstIt cbegin() const noexcept { return me().begin(); }
+  constexpr ConstIt cend() const noexcept { return me().end(); }
+  constexpr void swap(Self &other) noexcept(moves_quietly) {
+    exchange(me(), other);
+  }
+
+protected:
+  constexpr Self &me() noexcept { return static_cast<Self &>(*this); }
+  constexpr const Self &me() const noexcept {
+    return static_cast<const Self &>(*this);
+  }
+};
+
+/// A container that can be walked backwards.
+template <class Kind, class Self, class T, class It, class ConstIt = It>
+struct reversible : container<Kind, Self, T, It, ConstIt> {
+  using reverse_iterator = ctc::reverse_iterator<It>;
+  using const_reverse_iterator = ctc::reverse_iterator<ConstIt>;
+
+  constexpr reverse_iterator rbegin() noexcept {
+    return reverse_iterator(this->me().end());
+  }
+  constexpr const_reverse_iterator rbegin() const noexcept {
+    return const_reverse_iterator(this->me().end());
+  }
+  constexpr reverse_iterator rend() noexcept {
+    return reverse_iterator(this->me().begin());
+  }
+  constexpr const_reverse_iterator rend() const noexcept {
+    return const_reverse_iterator(this->me().begin());
+  }
+  constexpr const_reverse_iterator crbegin() const noexcept { return rbegin(); }
+  constexpr const_reverse_iterator crend() const noexcept { return rend(); }
+};
+
+CTC_EXPORT template <class Kind, class A, class B>
+constexpr bool operator==(const comparable<Kind, A> &a,
+                          const comparable<Kind, B> &b) {
+  return static_cast<const A &>(a).same_as_(static_cast<const B &>(b));
+}
+CTC_EXPORT template <class Kind, class A, class B>
+constexpr bool operator!=(const comparable<Kind, A> &a,
+                          const comparable<Kind, B> &b) {
+  return !(a == b);
+}
+CTC_EXPORT template <class Kind, class A, class B>
+constexpr auto operator<(const comparable<Kind, A> &a,
+                         const comparable<Kind, B> &b)
+    -> decltype(less_than(static_cast<const A &>(a).compared_(),
+                          static_cast<const B &>(b).compared_())) {
+  return less_than(static_cast<const A &>(a).compared_(),
+                   static_cast<const B &>(b).compared_());
+}
+CTC_EXPORT template <class Kind, class A, class B>
+constexpr auto operator>(const comparable<Kind, A> &a,
+                         const comparable<Kind, B> &b) -> decltype(b < a) {
+  return b < a;
+}
+CTC_EXPORT template <class Kind, class A, class B>
+constexpr auto operator<=(const comparable<Kind, A> &a,
+                          const comparable<Kind, B> &b) -> decltype(b < a) {
+  return !(b < a);
+}
+CTC_EXPORT template <class Kind, class A, class B>
+constexpr auto operator>=(const comparable<Kind, A> &a,
+                          const comparable<Kind, B> &b) -> decltype(a < b) {
+  return !(a < b);
+}
+#if CTC_STANDARD >= 202002L
+CTC_EXPORT template <class Kind, class A, class B>
+constexpr auto operator<=>(const comparable<Kind, A> &a,
+                           const comparable<Kind, B> &b)
+    -> decltype(three_way(static_cast<const A &>(a).compared_(),
+                          static_cast<const B &>(b).compared_())) {
+  return three_way(static_cast<const A &>(a).compared_(),
+                   static_cast<const B &>(b).compared_());
+}
+#endif
+
+/// Whether something says that a range follows: std::from_range or the one of
+/// ctc.
+template <class Tag>
+inline constexpr bool is_range_tag = __is_empty(Tag) && !can_step<Tag>;
+
+} // namespace detail
+
+CTC_EXPORT template <class Kind, class Self>
+constexpr void
+swap(detail::comparable<Kind, Self> &a,
+     detail::comparable<Kind, Self> &b) noexcept(Self::moves_quietly) {
+  static_cast<Self &>(a).swap(static_cast<Self &>(b));
+}
+
+/// As the first argument of a constructor: the elements of the second one are
+/// taken.
+CTC_EXPORT struct from_range_t {
+  explicit from_range_t() = default;
+};
+CTC_EXPORT inline constexpr from_range_t from_range{};
+
+/// The same container with exactly as much room as it needs:
+/// ctc::shrunk<value>().
+#if CTC_STANDARD >= 202002L
+CTC_EXPORT template <auto Container>
+#else
+CTC_EXPORT template <const auto &Container>
+#endif
+constexpr auto shrunk() {
+  return Container.template with_capacity<Container.size()>();
+}
+
+/// Takes away all elements for which the condition holds, and gives their
+/// number.
+CTC_EXPORT template <class Kind, class Self, class Condition>
+constexpr size_t erase_if(detail::comparable<Kind, Self> &from,
+                          Condition condition) {
+  Self &self = static_cast<Self &>(from);
+  const size_t before = self.size();
+  self.erase_those_(condition);
+  return before - self.size();
 }
 
 } // namespace ctc
 
 #endif
-#ifndef CTC__DEQUE__HPP
-#define CTC__DEQUE__HPP
-
-
-// A fixed-capacity constexpr deque. NOT a ring buffer: the front is
-// always content[0], because a ring's head offset would make equal
-// contents different template arguments (NTTP identity is layout
-// identity). The price is O(size) front operations - irrelevant at
-// compile-time sizes; the payoff is contiguous iteration and the same
-// canonical-layout guarantee as every other ctc container. Publicly
-// derives from ctc::vector (public bases keep a type structural), so
-// the whole vector API is available.
 
 namespace ctc {
 
-CTC_EXPORT template <typename T, size_t N> struct deque : vector<T, N> {
-	using vector<T, N>::vector;
+namespace detail {
 
-	constexpr void push_front(const T & value) {
-		if (this->size() == N) {
-			detail::precondition_violated("ctc::deque: push_front on a full deque");
-		}
-		this->insert(this->begin(), value);
-	}
-	constexpr void pop_front() {
-		if (this->empty()) {
-			detail::precondition_violated("ctc::deque: pop_front on an empty deque");
-		}
-		this->erase(this->begin());
-	}
-
-	// a copy with a different capacity (shadows vector's, so shrunk<V>()
-	// on a deque stays a deque)
-	template <size_t M> constexpr deque<T, M> with_capacity() const {
-		if (this->size() > M) {
-			detail::precondition_violated("ctc::deque: content does not fit the new capacity");
-		}
-		deque<T, M> result;
-		for (size_t i{0}; i < this->size(); ++i) {
-			result.content[i] = this->content[i];
-		}
-		result.real_size = this->size();
-		return result;
-	}
+/// What follows from clear(), add_(), which makes an element behind the last
+/// one, and append_(), which adds several.
+template <class Base, class Self, class T> struct assignable : Base {
+  constexpr Self &assign(size_t count, const T &value) {
+    this->me().clear();
+    this->me().append_(count, value);
+    return this->me();
+  }
+  template <class It, class = only_iterators<It>>
+  constexpr Self &assign(It from, It upto) {
+    this->me().clear();
+    this->me().append_(from, upto);
+    return this->me();
+  }
+  constexpr Self &assign(std::initializer_list<T> list) {
+    return assign(list.begin(), list.end());
+  }
+  template <class Range> constexpr Self &assign_range(Range &&range) {
+    this->me().clear();
+    append_range_(static_cast<Range &&>(range));
+    return this->me();
+  }
+  template <class Range> constexpr void append_range_(Range &&range) {
+    for (auto &&element : range) {
+      this->me().add_(static_cast<decltype(element) &&>(element));
+    }
+  }
 };
+
+/// What follows from emplace(), emplace_back(), and insert() and erase() with
+/// two iterators.
+template <class Kind, class Self, class T, class It, class ConstIt>
+struct sequence : assignable<reversible<Kind, Self, T, It, ConstIt>, Self, T> {
+  constexpr void push_back(const T &value) {
+    static_cast<Self &>(*this).add_(value);
+  }
+  constexpr void push_back(T &&value) {
+    static_cast<Self &>(*this).add_(static_cast<T &&>(value));
+  }
+
+  constexpr It insert(ConstIt where, const T &value) {
+    return this->me().emplace(where, value);
+  }
+  constexpr It insert(ConstIt where, T &&value) {
+    return this->me().emplace(where, static_cast<T &&>(value));
+  }
+  constexpr It insert(ConstIt where, std::initializer_list<T> list) {
+    return this->me().insert(where, list.begin(), list.end());
+  }
+  constexpr It erase(ConstIt where) {
+    ConstIt next = where;
+    return this->me().erase(where, ++next);
+  }
+  template <class Range> constexpr Self &append_range(Range &&range) {
+    this->append_range_(static_cast<Range &&>(range));
+    return this->me();
+  }
+};
+
+/// The functions for the front that follow from emplace_front() and
+/// insert_range().
+template <class Base, class T> struct with_front : Base {
+  constexpr void push_front(const T &value) { this->me().emplace_front(value); }
+  constexpr void push_front(T &&value) {
+    this->me().emplace_front(static_cast<T &&>(value));
+  }
+  template <class Range> constexpr void prepend_range(Range &&range) {
+    this->me().insert_range(this->me().begin(), static_cast<Range &&>(range));
+  }
+};
+
+/// For elements that lie side by side.
+template <class Base, class T> struct with_data : Base {
+  constexpr T *data() noexcept { return this->me().places_.items; }
+  constexpr const T *data() const noexcept { return this->me().places_.items; }
+};
+
+/// The constructors of all sequences. They fill a container that is complete
+/// already, so that its elements are destroyed when one of them throws.
+template <class Core> struct constructors : Core {
+  using value_type = typename Core::value_type;
+  constructors() = default;
+  constexpr explicit constructors(size_t count) { this->resize(count); }
+  constexpr constructors(size_t count, const value_type &value) {
+    this->append_(count, value);
+  }
+  template <class It, class = only_iterators<It>>
+  constexpr constructors(It from, It upto) {
+    this->append_(from, upto);
+  }
+  constexpr constructors(std::initializer_list<value_type> list) {
+    this->append_(list.begin(), list.end());
+  }
+  template <class Tag, class Range, class = when<is_range_tag<Tag>>>
+  constexpr constructors(Tag /*from_range*/, Range &&range) {
+    this->append_range_(static_cast<Range &&>(range));
+  }
+  constexpr auto &operator=(std::initializer_list<value_type> list) {
+    return this->assign(list);
+  }
+};
+
+} // namespace detail
+
+/// Takes away all elements that are equal to a value, and gives their number.
+CTC_EXPORT template <class Kind, class Self, class T, class It, class ConstIt,
+                     class Value = T>
+constexpr size_t erase(detail::sequence<Kind, Self, T, It, ConstIt> &from,
+                       const Value &value) {
+  return erase_if(from,
+                  [&value](const T &element) { return element == value; });
+}
+
+} // namespace ctc
+
+#endif
+
+namespace ctc::detail {
+
+/// How the places of a row follow each other.
+enum class shape {
+  line, // from the first one on
+  text, // the same, with a terminator behind the last element
+  ring  // from any one on, and after the last one comes the first
+};
+
+template <bool Moves> struct first_place {
+  size_t first_ = 0;
+};
+template <> struct first_place<false> {
+  static constexpr size_t first_ = 0;
+};
+
+/// An iterator of a ring. It knows the ring, because only that knows which one
+/// of two places comes first.
+template <class Ring, class T>
+struct ring_iterator : jumps<ring_iterator<Ring, T>> {
+  using value_type = typename without_const<T>::type;
+  using difference_type = ptrdiff_t;
+  using reference = T &;
+  using pointer = T *;
+
+  Ring *ring = nullptr;
+  size_t place = 0;
+
+  constexpr ring_iterator() = default;
+  constexpr ring_iterator(Ring *of, size_t at) : ring(of), place(at) {}
+  template <class Other, class = when<is_same<const Other, Ring>>>
+  constexpr ring_iterator(const ring_iterator<Other, value_type> &other)
+      : ring(other.ring), place(other.place) {}
+
+  constexpr T &operator*() const { return ring->places_.items[place]; }
+  constexpr T *operator->() const { return ring->places_.items + place; }
+  constexpr ring_iterator &operator++() {
+    place = Ring::wrapped_(place + 1);
+    return *this;
+  }
+  constexpr ring_iterator &operator--() {
+    place = Ring::wrapped_(place + Ring::room - 1);
+    return *this;
+  }
+  constexpr ring_iterator &operator+=(ptrdiff_t by) {
+    place = Ring::wrapped_(
+        place + static_cast<size_t>(
+                    by < 0 ? by + static_cast<ptrdiff_t>(Ring::room) : by));
+    return *this;
+  }
+  friend constexpr bool operator==(const ring_iterator &a,
+                                   const ring_iterator &b) {
+    return a.place == b.place;
+  }
+  friend constexpr ptrdiff_t operator-(const ring_iterator &a,
+                                       const ring_iterator &b) {
+    return static_cast<ptrdiff_t>(a.ring->index_(a.place)) -
+           static_cast<ptrdiff_t>(b.ring->index_(b.place));
+  }
+};
+
+template <class Kind, class Self, class T, size_t N, shape Shape> struct row;
+template <class Kind, class Self, class T, size_t N, shape Shape>
+using row_base = choose<
+    Shape == shape::ring,
+    with_front<
+        sequence<Kind, Self, T, ring_iterator<row<Kind, Self, T, N, Shape>, T>,
+                 ring_iterator<const row<Kind, Self, T, N, Shape>, const T>>,
+        T>,
+    with_data<sequence<Kind, Self, T, T *, const T *>, T>>;
+
+/// Elements side by side: what vector, inplace_vector, string and deque are
+/// made of. A ring has one more place than it has elements, so that its begin
+/// and its end are never the same place.
+template <class Kind, class Self, class T, size_t N, shape Shape>
+struct row : row_base<Kind, Self, T, N, Shape>,
+             first_place<Shape == shape::ring> {
+  static constexpr bool is_ring = Shape == shape::ring;
+  static constexpr bool at_once = spare_of<T> != spare::nothing;
+  static constexpr size_t room = N + (Shape != shape::line);
+  using base = row_base<Kind, Self, T, N, Shape>;
+  using iterator = typename base::iterator;
+  using const_iterator = typename base::const_iterator;
+
+  size_t size_ = 0;
+  places<T, room> places_ = places<T, room>::make();
+
+  constexpr iterator begin() noexcept {
+    if constexpr (is_ring) {
+      return {this, this->first_};
+    } else {
+      return places_.items;
+    }
+  }
+  constexpr const_iterator begin() const noexcept {
+    if constexpr (is_ring) {
+      return {this, this->first_};
+    } else {
+      return places_.items;
+    }
+  }
+  constexpr iterator end() noexcept {
+    if constexpr (is_ring) {
+      return {this, place_(size_)};
+    } else {
+      return places_.items + size_;
+    }
+  }
+  constexpr const_iterator end() const noexcept {
+    if constexpr (is_ring) {
+      return {this, place_(size_)};
+    } else {
+      return places_.items + size_;
+    }
+  }
+  constexpr size_t size() const noexcept { return size_; }
+  [[nodiscard]] constexpr bool empty() const noexcept { return size_ == 0; }
+  static constexpr size_t capacity() noexcept { return N; }
+  static constexpr void reserve(size_t count) {
+    CTC_REQUIRE(count <= N, "ctc: more elements than the capacity");
+  }
+  static constexpr void shrink_to_fit() noexcept {}
+
+  constexpr T &operator[](size_t index) {
+    CTC_REQUIRE(index < size_, "ctc: there is no element with this index");
+    return places_.items[is_ring ? place_(index) : index];
+  }
+  constexpr const T &operator[](size_t index) const {
+    CTC_REQUIRE(index < size_, "ctc: there is no element with this index");
+    return places_.items[is_ring ? place_(index) : index];
+  }
+  constexpr T &at(size_t index) { return (*this)[index]; }
+  constexpr const T &at(size_t index) const { return (*this)[index]; }
+  constexpr T &front() { return (*this)[0]; }
+  constexpr const T &front() const { return (*this)[0]; }
+  constexpr T &back() { return (*this)[size_ - 1]; }
+  constexpr const T &back() const { return (*this)[size_ - 1]; }
+
+  template <class... Arguments>
+  constexpr T &emplace_back(Arguments &&...arguments) {
+    add_(static_cast<Arguments &&>(arguments)...);
+    return element_(size_ - 1);
+  }
+  constexpr void pop_back() {
+    CTC_REQUIRE(size_ > 0, "ctc: the container is empty");
+    cut_(size_ - 1);
+  }
+  constexpr void clear() noexcept { cut_(0); }
+  constexpr void resize(size_t count) {
+    if (count < size_) {
+      return cut_(count);
+    }
+    append_(count - size_);
+  }
+  constexpr void resize(size_t count, const T &value) {
+    if (count < size_) {
+      return cut_(count);
+    }
+    append_(count - size_, value);
+  }
+
+  using base::erase;
+  using base::insert;
+  template <class... Arguments>
+  constexpr iterator emplace(const_iterator where, Arguments &&...arguments) {
+    const size_t at = number_of_(where);
+    emplace_at_(at, static_cast<Arguments &&>(arguments)...);
+    return iterator_at_(at);
+  }
+  template <class... Arguments>
+  constexpr void emplace_at_(size_t at, Arguments &&...arguments) {
+    if (at == size_) {
+      add_(static_cast<Arguments &&>(arguments)...);
+    } else if (is_ring && at == 0 && !__builtin_is_constant_evaluated()) {
+      if constexpr (is_ring) {
+        this->me().emplace_front(static_cast<Arguments &&>(arguments)...);
+      }
+    } else {
+      T made = make<T>(static_cast<Arguments &&>(
+          arguments)...); // before the others move, as it may be made from one
+      open_(at, 1);
+      element_(at) = static_cast<T &&>(made);
+    }
+  }
+  constexpr iterator insert(const_iterator where, size_t count,
+                            const T &value) {
+    const size_t at = number_of_(where);
+    if constexpr (at_once) {
+      const T kept = value; // it may be one of the elements that move
+      open_(at, count);
+      fill_with_(at, count, kept);
+      return iterator_at_(at);
+    } else {
+      const size_t before = size_;
+      append_(count, value);
+      return settle_(at, before);
+    }
+  }
+  template <class It, class = only_iterators<It>>
+  constexpr iterator insert(const_iterator where, It from, It upto) {
+    const size_t at = number_of_(where);
+    if constexpr (at_once && can_jump<It>) {
+      const size_t many = static_cast<size_t>(upto - from);
+      open_(at, many);
+      fill_(at, from, many);
+      return iterator_at_(at);
+    } else {
+      const size_t before = size_;
+      append_(from, upto);
+      return settle_(at, before);
+    }
+  }
+  template <class Range>
+  constexpr iterator insert_range(const_iterator where, Range &&range) {
+    const size_t at = number_of_(where), before = size_;
+    this->append_range_(static_cast<Range &&>(range));
+    return settle_(at, before);
+  }
+  constexpr iterator erase(const_iterator from, const_iterator upto) {
+    const size_t at = number_of_(from), many = static_cast<size_t>(upto - from);
+    CTC_REQUIRE(many <= size_ - at,
+                "ctc: these aren't elements of the container");
+    if constexpr (is_ring) {
+      if (!__builtin_is_constant_evaluated() && at < size_ - at - many) {
+        shift_(many, 0, at);
+        cut_front_(many);
+        return iterator_at_(at);
+      }
+    }
+    shift_(at, at + many, size_ - at - many);
+    cut_(size_ - many);
+    return iterator_at_(at);
+  }
+  template <class Condition> constexpr void erase_those_(Condition &condition) {
+    size_t kept = 0;
+    while (kept < size_ && !condition(element_(kept))) {
+      ++kept;
+    }
+    if (kept == size_) {
+      return;
+    }
+    for (size_t next = kept + 1; next < size_; ++next) {
+      if (!condition(element_(next))) {
+        element_(kept++) = static_cast<T &&>(element_(next));
+      }
+    }
+    cut_(kept);
+  }
+
+  /// Copies or moves the elements of another one into this one, which is empty.
+  constexpr void take_(const row &other) {
+    append_(other.begin(), other.end());
+  }
+  constexpr void take_(row &&other) {
+    for (T &element : other) {
+      add_(static_cast<T &&>(element));
+    }
+    other.clear();
+  }
+
+  static constexpr size_t wrapped_(size_t place) noexcept {
+    return !is_ring || place < room ? place : place - room;
+  }
+  constexpr size_t place_(size_t index) const noexcept {
+    return wrapped_(this->first_ + index);
+  }
+  constexpr size_t index_(size_t place) const noexcept {
+    return wrapped_(place + room - this->first_);
+  }
+  constexpr T &element_(size_t index) noexcept {
+    return places_.items[is_ring ? place_(index) : index];
+  }
+  constexpr const T &element_(size_t index) const noexcept {
+    return places_.items[is_ring ? place_(index) : index];
+  }
+  constexpr size_t number_of_(const_iterator where) const {
+    return static_cast<size_t>(where - begin());
+  }
+  constexpr iterator iterator_at_(size_t index) {
+    return begin() + static_cast<ptrdiff_t>(index);
+  }
+
+  /// Makes an element behind the last one. This is what programs do most while
+  /// compiling, and so the usual case is written out: every call would take
+  /// more steps than the work itself.
+  template <class... Arguments> constexpr void add_(Arguments &&...arguments) {
+    CTC_REQUIRE(size_ < N, "ctc: the container is full");
+    if constexpr (!is_ring && always_filled<T> &&
+                  is_new_value<T, Arguments...>) {
+      ((places_.items[size_++] = static_cast<Arguments &&>(arguments)), ...);
+      if constexpr (Shape == shape::text) {
+        places_.items[size_] = T{};
+      }
+    } else {
+      put(places_.items, place_(size_),
+          static_cast<Arguments &&>(arguments)...);
+      end_at_(size_ + 1);
+    }
+  }
+  /// Adds elements that are all made from the same arguments. While compiling,
+  /// places that aren't used are T{} already.
+  template <class... Arguments>
+  constexpr void append_(size_t count, const Arguments &...arguments) {
+    CTC_REQUIRE(count <= N - size_, "ctc: more elements than the capacity");
+    if constexpr (at_once) {
+      if (spare_of<T> != spare::value || sizeof...(Arguments) > 0 ||
+          !__builtin_is_constant_evaluated()) {
+        fill_with_(size_, count, make<T>(arguments...));
+      }
+      end_at_(size_ + count);
+    } else {
+      for (; count > 0; --count) {
+        add_(arguments...);
+      }
+    }
+  }
+  template <class It, class = only_iterators<It>>
+  constexpr void append_(It from, It upto) {
+    if constexpr (at_once && can_jump<It>) {
+      append_some_(from, static_cast<size_t>(upto - from));
+    } else {
+      for (; from != upto; ++from) {
+        add_(*from);
+      }
+    }
+  }
+  template <class It> constexpr void append_some_(It from, size_t many) {
+    CTC_REQUIRE(many <= N - size_, "ctc: more elements than the capacity");
+    if constexpr (is_ring) {
+      fill_(size_, from, many);
+    } else {
+      copy_to(places_.items, size_, from, many);
+    }
+    end_at_(size_ + many);
+  }
+  constexpr void fill_with_(size_t at, size_t many, const T &value) {
+    const size_t place = place_(at),
+                 here = is_ring && many > room - place ? room - place : many;
+    fill(places_.items, place, here, value);
+    if constexpr (is_ring) {
+      fill(places_.items, 0, many - here, value);
+    }
+  }
+  /// Copies elements to places that aren't used.
+  template <class It> constexpr void fill_(size_t at, It from, size_t many) {
+    const size_t place = place_(at);
+    if constexpr (is_ring) {
+      if (many > room - place) {
+        const size_t here = room - place;
+        copy_to(places_.items, place, from, here);
+        return copy_to(places_.items, 0, from + static_cast<ptrdiff_t>(here),
+                       many - here);
+      }
+    }
+    copy_to(places_.items, place, from, many);
+  }
+  /// Moves the elements behind a former end to the place where they belong.
+  constexpr iterator settle_(size_t at, size_t former_size) {
+    rotate(*this, at, former_size, size_);
+    return iterator_at_(at);
+  }
+  /// Moves elements to other places of the row.
+  constexpr void shift_(size_t to, size_t from, size_t many) {
+    if constexpr (is_ring) {
+      shift_pieces_(to, from, many);
+    } else {
+      slide(places_.items, to, from, many);
+    }
+  }
+  /// The same in a ring, where that may be up to three pieces.
+  constexpr void shift_pieces_(size_t to, size_t from, size_t many) {
+    const bool down = to < from;
+    while (many > 0) {
+      const size_t last = down ? 0 : many - 1;
+      const size_t target = place_(to + last), source = place_(from + last);
+      const size_t further = target < source ? source : target,
+                   nearer = target < source ? target : source;
+      const size_t in_reach = down ? room - further : nearer + 1,
+                   piece = many < in_reach ? many : in_reach;
+      slide(places_.items, down ? target : target + 1 - piece,
+            down ? source : source + 1 - piece, piece);
+      many -= piece;
+      if (down) {
+        to += piece;
+        from += piece;
+      }
+    }
+  }
+  /// Makes room in front of an element. What is in there then isn't needed any
+  /// more. Elements that have to be destroyed only make room for one.
+  constexpr void open_(size_t at, size_t many) {
+    CTC_REQUIRE(many <= N - size_, "ctc: the container is full");
+    if constexpr (is_ring) {
+      if (!__builtin_is_constant_evaluated() && at < size_ - at) {
+        return open_front_(at, many);
+      }
+    }
+    if constexpr (at_once) {
+      shift_(at + many, at, size_ - at);
+      end_at_(size_ + many);
+    } else {
+      emplace_back(static_cast<T &&>(element_(size_ - 1)));
+      shift_(at + 1, at, size_ - at - 2);
+    }
+  }
+  constexpr void open_front_(size_t at, size_t many) {
+    if constexpr (at_once) {
+      this->first_ = wrapped_(this->first_ + room - many);
+      size_ += many;
+      shift_(0, many, at);
+    } else {
+      this->me().emplace_front(static_cast<T &&>(element_(0)));
+      shift_(1, 2, at - 1);
+    }
+  }
+  /// The row gets longer.
+  constexpr void end_at_(size_t size) noexcept {
+    size_ = size;
+    if constexpr (Shape == shape::text) {
+      places_.items[size] = T{};
+    }
+  }
+  /// The row gets shorter.
+  constexpr void cut_(size_t size) noexcept {
+    vacate_(size, size_);
+    end_at_(size);
+    if constexpr (is_ring) {
+      if (__builtin_is_constant_evaluated() && size == 0) {
+        this->first_ = 0;
+      }
+    }
+  }
+  constexpr void cut_front_(size_t many) noexcept {
+    vacate_(0, many);
+    this->first_ = place_(many);
+    size_ -= many;
+    if (__builtin_is_constant_evaluated() && size_ == 0) {
+      this->first_ = 0;
+    }
+  }
+  constexpr void vacate_(size_t from, size_t upto) noexcept {
+    if constexpr (!is_ring) {
+      vacate(places_.items, from, upto);
+    } else {
+      for (; from < upto; ++from) {
+        vacate(places_.items, place_(from), place_(from) + 1);
+      }
+    }
+  }
+};
+
+} // namespace ctc::detail
+
+#endif
+
+namespace ctc {
+
+namespace detail {
+struct vector_kind;
+template <class Self, class T, size_t N>
+using vector_base =
+    constructors<owned<row<vector_kind, Self, T, N, shape::line>, T>>;
+} // namespace detail
+
+/// std::vector with room for N elements inside itself.
+CTC_EXPORT template <class T, size_t N>
+struct vector : detail::vector_base<vector<T, N>, T, N> {
+  using base = detail::vector_base<vector<T, N>, T, N>;
+  using base::base;
+  using base::operator=;
+  vector() = default;
+  /// From a vector with another capacity.
+  template <size_t M, class = detail::when<(M != N)>>
+  constexpr explicit vector(const vector<T, M> &other)
+      : vector(other.begin(), other.end()) {}
+  /// A copy with another capacity.
+  template <size_t M> constexpr vector<T, M> with_capacity() const {
+    return {this->begin(), this->end()};
+  }
+};
+
+template <class T, class... More>
+vector(T, More...) -> vector<T, 1 + sizeof...(More)>;
+
+} // namespace ctc
+
+#endif
+#ifndef CTC_DEQUE_HPP
+#define CTC_DEQUE_HPP
+
+
+namespace ctc {
+
+namespace detail {
+struct deque_kind;
+template <class Self, class T, size_t N>
+using deque_base =
+    constructors<owned<row<deque_kind, Self, T, N, shape::ring>, T>>;
+} // namespace detail
+
+/// std::deque with room for N elements inside itself: a ring, in which both
+/// ends move.
+///
+/// While compiling, elements that push_front() adds make the others move, so
+/// that a deque is the same template argument whichever end its elements came
+/// from. One that gave away elements at its front is another one until
+/// ctc::shrunk().
+CTC_EXPORT template <class T, size_t N>
+struct deque : detail::deque_base<deque<T, N>, T, N> {
+  using base = detail::deque_base<deque<T, N>, T, N>;
+  using base::base;
+  using base::operator=;
+
+  deque() = default;
+  template <class... Arguments>
+  constexpr T &emplace_front(Arguments &&...arguments) {
+    CTC_REQUIRE(this->size_ < N, "ctc: the container is full");
+    // While compiling, the elements begin at the first place as long as nobody
+    // takes one from the front.
+    if (__builtin_is_constant_evaluated() && this->first_ == 0) {
+      return *this->emplace(this->begin(),
+                            static_cast<Arguments &&>(arguments)...);
+    }
+    const size_t place = this->wrapped_(this->first_ + N);
+    detail::put(this->places_.items, place,
+                static_cast<Arguments &&>(arguments)...);
+    this->first_ = place;
+    ++this->size_;
+    return this->places_.items[place];
+  }
+  constexpr void pop_front() {
+    CTC_REQUIRE(this->size_ > 0, "ctc: the container is empty");
+    this->cut_front_(1);
+  }
+  /// From a deque with another capacity.
+  template <size_t M, class = detail::when<(M != N)>>
+  constexpr explicit deque(const deque<T, M> &other)
+      : deque(other.begin(), other.end()) {}
+  /// A copy with another capacity.
+  template <size_t M> constexpr deque<T, M> with_capacity() const {
+    return {this->begin(), this->end()};
+  }
+};
+
+template <class T, class... More>
+deque(T, More...) -> deque<T, 1 + sizeof...(More)>;
 
 } // namespace ctc
 
@@ -3263,16 +4419,5 @@ CTC_EXPORT template <typename T, size_t N, typename Compare = less, typename Con
 // a non-constexpr trap: in constant evaluation that is a compile
 // error pointing at the violation, at runtime it aborts. The library
 // is exception-free and warning-clean under -Wall -Wextra -Wconversion.
-
-namespace ctc {
-
-// the "oversize, then right-size" two-step: a copy of V whose capacity
-// is exactly V.size() (V must be a constant - pass the container as a
-// template argument, which its structurality allows)
-CTC_EXPORT template <auto V> consteval auto shrunk() noexcept {
-	return V.template with_capacity<V.size()>();
-}
-
-} // namespace ctc
 
 #endif

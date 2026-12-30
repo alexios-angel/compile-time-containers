@@ -1,50 +1,63 @@
-#ifndef CTC__DEQUE__HPP
-#define CTC__DEQUE__HPP
+#ifndef CTC_DEQUE_HPP
+#define CTC_DEQUE_HPP
 
-#include "utility.hpp"
-#include "vector.hpp"
-
-// A fixed-capacity constexpr deque. NOT a ring buffer: the front is
-// always content[0], because a ring's head offset would make equal
-// contents different template arguments (NTTP identity is layout
-// identity). The price is O(size) front operations - irrelevant at
-// compile-time sizes; the payoff is contiguous iteration and the same
-// canonical-layout guarantee as every other ctc container. Publicly
-// derives from ctc::vector (public bases keep a type structural), so
-// the whole vector API is available.
+#include "row.hpp"
 
 namespace ctc {
 
-CTC_EXPORT template <typename T, size_t N> struct deque : vector<T, N> {
-	using vector<T, N>::vector;
+namespace detail {
+struct deque_kind;
+template <class Self, class T, size_t N>
+using deque_base =
+    constructors<owned<row<deque_kind, Self, T, N, shape::ring>, T>>;
+} // namespace detail
 
-	constexpr void push_front(const T & value) {
-		if (this->size() == N) {
-			detail::precondition_violated("ctc::deque: push_front on a full deque");
-		}
-		this->insert(this->begin(), value);
-	}
-	constexpr void pop_front() {
-		if (this->empty()) {
-			detail::precondition_violated("ctc::deque: pop_front on an empty deque");
-		}
-		this->erase(this->begin());
-	}
+/// std::deque with room for N elements inside itself: a ring, in which both
+/// ends move.
+///
+/// While compiling, elements that push_front() adds make the others move, so
+/// that a deque is the same template argument whichever end its elements came
+/// from. One that gave away elements at its front is another one until
+/// ctc::shrunk().
+CTC_EXPORT template <class T, size_t N>
+struct deque : detail::deque_base<deque<T, N>, T, N> {
+  using base = detail::deque_base<deque<T, N>, T, N>;
+  using base::base;
+  using base::operator=;
 
-	// a copy with a different capacity (shadows vector's, so shrunk<V>()
-	// on a deque stays a deque)
-	template <size_t M> constexpr deque<T, M> with_capacity() const {
-		if (this->size() > M) {
-			detail::precondition_violated("ctc::deque: content does not fit the new capacity");
-		}
-		deque<T, M> result;
-		for (size_t i{0}; i < this->size(); ++i) {
-			result.content[i] = this->content[i];
-		}
-		result.real_size = this->size();
-		return result;
-	}
+  deque() = default;
+  template <class... Arguments>
+  constexpr T &emplace_front(Arguments &&...arguments) {
+    CTC_REQUIRE(this->size_ < N, "ctc: the container is full");
+    // While compiling, the elements begin at the first place as long as nobody
+    // takes one from the front.
+    if (__builtin_is_constant_evaluated() && this->first_ == 0) {
+      return *this->emplace(this->begin(),
+                            static_cast<Arguments &&>(arguments)...);
+    }
+    const size_t place = this->wrapped_(this->first_ + N);
+    detail::put(this->places_.items, place,
+                static_cast<Arguments &&>(arguments)...);
+    this->first_ = place;
+    ++this->size_;
+    return this->places_.items[place];
+  }
+  constexpr void pop_front() {
+    CTC_REQUIRE(this->size_ > 0, "ctc: the container is empty");
+    this->cut_front_(1);
+  }
+  /// From a deque with another capacity.
+  template <size_t M, class = detail::when<(M != N)>>
+  constexpr explicit deque(const deque<T, M> &other)
+      : deque(other.begin(), other.end()) {}
+  /// A copy with another capacity.
+  template <size_t M> constexpr deque<T, M> with_capacity() const {
+    return {this->begin(), this->end()};
+  }
 };
+
+template <class T, class... More>
+deque(T, More...) -> deque<T, 1 + sizeof...(More)>;
 
 } // namespace ctc
 
