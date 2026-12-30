@@ -71,7 +71,12 @@ CTC_EXPORT struct hash {
   using is_transparent = void;
   template <class Key>
   constexpr size_t operator()(const Key &key) const noexcept {
-    if constexpr (detail::is_whole_number<Key> || __is_enum(Key)) {
+    constexpr bool is_number = detail::is_whole_number<Key> || __is_enum(Key);
+    if constexpr (is_number && sizeof(Key) <= sizeof(size_t)) {
+      // The containers spread numbers by themselves, and neighbours so well
+      // that each has a bucket of its own. Mixed ones would fall like dice.
+      return static_cast<size_t>(key);
+    } else if constexpr (is_number) {
       return static_cast<size_t>(
           detail::mixed(static_cast<detail::hash_number>(key), 0));
     } else if constexpr (detail::is_text_key<Key>) {
