@@ -172,4 +172,23 @@ bool elements_that_only_move() {
 }
 CHECK_RUNNING(elements_that_only_move());
 
+// More elements than are moved at once, up by three places and down by five.
+constexpr bool moves_many() {
+  ctc::vector<int, 60> v;
+  for (int i = 0; i < 40; ++i) {
+    v.push_back(i);
+  }
+  v.insert(v.begin(), 3, -1);
+  bool right = v.size() == 43 && v[0] == -1 && v[2] == -1;
+  for (int i = 0; i < 40; ++i) {
+    right = right && v[static_cast<ctc::size_t>(i) + 3] == i;
+  }
+  v.erase(v.begin(), v.begin() + 5);
+  for (int i = 2; i < 40; ++i) {
+    right = right && v[static_cast<ctc::size_t>(i) - 2] == i;
+  }
+  return right && v.size() == 38;
+}
+CHECK(moves_many());
+
 int main() { return check::all(); }
