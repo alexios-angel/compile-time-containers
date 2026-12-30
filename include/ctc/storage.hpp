@@ -59,6 +59,22 @@ template <class T>
 inline constexpr bool always_filled =
     spare_of<T> == spare::value || spare_of<T> == spare::zero;
 
+/// Before C++26, the compiler can't make an element in a given place. So while
+/// it works out a container, all places have an element from the start, and a
+/// new one is assigned to it, also if elements have to be destroyed. At run
+/// time none is made too early. Large containers don't do so, because the
+/// compiler would fill all global ones.
+template <class T, size_t M, class = void>
+inline constexpr bool filled_while_compiling = false;
+#if CTC_STANDARD > 201703L
+template <class T, size_t M>
+inline constexpr bool filled_while_compiling<
+    T, M,
+    when<(M <= 5000) &&
+         spare_of<T> == spare::nothing &&__is_assignable(T &, T) &&
+         has_constant_default<T>>> = true;
+#endif
+
 /// Memory for elements. All members are public, because only then a container
 /// can be a template argument.
 template <class T, size_t N, spare = spare_of<T>> struct places {
@@ -91,16 +107,32 @@ template <class T, size_t N> struct places<T, N, spare::bytes> {
   static constexpr places make() noexcept { return places(); }
 };
 
+struct fill_all {};
 template <class T, size_t N> struct places<T, N, spare::nothing> {
   union {
     char none;
     T items[N + (N == 0)];
   };
+  static constexpr bool fills = filled_while_compiling<T, N + (N == 0)>;
   constexpr places() noexcept : none() {}
+  constexpr explicit places(fill_all /*of them*/) : items{} {}
   places(const places &) = delete;
   places &operator=(const places &) = delete;
-  CTC_CONSTEXPR_20 ~places() {}
-  static constexpr places make() noexcept { return places(); }
+  CTC_CONSTEXPR_20 ~places() {
+    if constexpr (fills) {
+      for (size_t i = 0; __builtin_is_constant_evaluated() && i < N; ++i) {
+        items[i].~T();
+      }
+    }
+  }
+  static constexpr places make() {
+    if constexpr (fills) {
+      if (__builtin_is_constant_evaluated()) {
+        return places(fill_all());
+      }
+    }
+    return places();
+  }
 };
 
 template <class T> inline constexpr bool is_pair = false;
@@ -143,6 +175,12 @@ inline constexpr bool is_new_value<T, Argument> =
 /// Makes an element in a place that isn't used.
 template <class T, size_t M, class... Arguments>
 constexpr void put(T (&all)[M], size_t at, Arguments &&...arguments) {
+  if constexpr (filled_while_compiling<T, M>) {
+    if (__builtin_is_constant_evaluated()) {
+      all[at] = make<T>(static_cast<Arguments &&>(arguments)...);
+      return;
+    }
+  }
   if constexpr (!always_filled<T>) {
     ::new (CTC_AT(all + at))
         T(make<T>(static_cast<Arguments &&>(arguments)...));
@@ -167,6 +205,11 @@ template <class T> constexpr T unused() {
 /// argument.
 template <class T, size_t M>
 constexpr void vacate(T (&all)[M], size_t from, size_t upto) {
+  if constexpr (filled_while_compiling<T, M>) {
+    for (; __builtin_is_constant_evaluated() && from < upto; ++from) {
+      all[from] = T{};
+    }
+  }
   if constexpr (spare_of<T> == spare::nothing) {
     for (; from < upto; ++from) {
       all[from].~T();
