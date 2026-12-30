@@ -60,14 +60,14 @@ itself. It has nothing to give back, and so it may stay.
   <ctc/vector.hpp> ████ 74
   <vector>         ███████████████████████████████████ 627
   <ctc/string.hpp> ██████ 102
-  <string>         ████████████████████████████████████████████████ 864
+  <string>         ████████████████████████████████████████████████ 863
   <ctc/map.hpp>    █████ 98
   <map>            ███████████████████████████████ 565
-  <ctc.hpp>        ████████████ 224, and that is all of it
+  <ctc.hpp>        █████████████ 225, and that is all of it
   ```
 
-- **It is fast when it runs, too.** Everything lies side by side, and nothing is ever allocated. Over 168 operations
-  with 8, 64 and 1,000 elements, ctc needs on average 51 % of the time of `std` with GCC 16, and 51 % with clang 23.
+- **It is fast when it runs, too.** Everything lies side by side, and nothing is ever allocated. Over 175 operations
+  with 8, 64 and 1,000 elements, ctc needs on average 53 % of the time of `std` with GCC 16, and 52 % with clang 23.
   [Some are slower](#what-it-costs).
 - **It never asks for memory.** That makes it good for firmware, drivers, games and audio, where `new` isn't welcome.
   (Only a [`cfunction`](#keep-a-function) with a large function in it does.)
@@ -514,31 +514,31 @@ And this is there, but not quite the same:
 | | GCC 13 | GCC 16 | clang 23 |
 |---|---|---|---|
 | `array` | 45 (`std`: 279) | 58 (`std`: 368) | 72 (`std`: 346) |
-| `vector` | 74 (`std`: 627) | 89 (`std`: 777) | 101 (`std`: 819) |
+| `vector` | 74 (`std`: 627) | 89 (`std`: 777) | 101 (`std`: 820) |
 | `inplace_vector` | 75 | 90 | 102 |
-| `string` | 102 (`std`: 864) | 118 (`std`: 1132) | 128 (`std`: 941) |
-| `string_view` | 67 (`std`: 428) | 82 (`std`: 612) | 94 (`std`: 522) |
-| `deque` | 75 (`std`: 548) | 89 (`std`: 705) | 102 (`std`: 639) |
+| `string` | 102 (`std`: 863) | 118 (`std`: 1133) | 128 (`std`: 941) |
+| `string_view` | 69 (`std`: 428) | 84 (`std`: 612) | 96 (`std`: 520) |
+| `deque` | 75 (`std`: 548) | 89 (`std`: 704) | 102 (`std`: 637) |
 | `list` | 76 (`std`: 478) | 91 (`std`: 675) | 100 (`std`: 576) |
 | `forward_list` | 76 (`std`: 494) | 91 (`std`: 662) | 100 (`std`: 593) |
-| `set` | 98 (`std`: 555) | 113 (`std`: 734) | 122 (`std`: 653) |
-| `map` | 98 (`std`: 565) | 113 (`std`: 744) | 122 (`std`: 663) |
-| `flat_set` | 100 | 115 | 124 |
+| `set` | 98 (`std`: 555) | 113 (`std`: 733) | 122 (`std`: 653) |
+| `map` | 98 (`std`: 565) | 114 (`std`: 744) | 122 (`std`: 662) |
+| `flat_set` | 100 | 116 | 124 |
 | `flat_map` | 109 | 124 | 131 |
-| `unordered_set` | 122 (`std`: 665) | 138 (`std`: 825) | 142 (`std`: 748) |
-| `unordered_map` | 123 (`std`: 674) | 138 (`std`: 834) | 142 (`std`: 758) |
-| `stack` | 77 (`std`: 552) | 91 (`std`: 719) | 103 (`std`: 646) |
-| `queue` | 82 (`std`: 698) | 97 (`std`: 874) | 108 (`std`: 891) |
-| `bitset` | 112 (`std`: 895) | 128 (`std`: 1175) | 136 (`std`: 968) |
+| `unordered_set` | 122 (`std`: 665) | 138 (`std`: 825) | 142 (`std`: 747) |
+| `unordered_map` | 123 (`std`: 674) | 138 (`std`: 834) | 142 (`std`: 757) |
+| `stack` | 77 (`std`: 553) | 91 (`std`: 719) | 103 (`std`: 645) |
+| `queue` | 82 (`std`: 698) | 97 (`std`: 874) | 109 (`std`: 892) |
+| `bitset` | 113 (`std`: 895) | 128 (`std`: 1175) | 136 (`std`: 966) |
 | `span` | 45 (`std`: 352) | 58 (`std`: 537) | 72 (`std`: 469) |
-| `cfunction` | 41 (`std`: 996) | 54 (`std`: 1080) | 68 (`std`: 1064) |
-| all of `<ctc.hpp>` | 224 | 241 | 229 |
+| `cfunction` | 41 (`std`: 996) | 54 (`std`: 1080) | 68 (`std`: 1062) |
+| all of `<ctc.hpp>` | 225 | 242 | 229 |
 
-In C++17 each of them costs 106 to 151 million more, because ctc needs `<numeric>` there, for the tags of
-iterators. All of `<ctc.hpp>` is 330 with GCC 13, 389 with GCC 16 and 343 with clang 23.
+In C++17 each of them costs 105 to 151 million more, because ctc needs `<numeric>` there, for the tags of
+iterators. All of `<ctc.hpp>` is 330 with GCC 13, 390 with GCC 16 and 345 with clang 23.
 
 **To use while compiling.** 1,000 `push_back`, 500 insertions into a `map` and 10,000 letters for a `string` take
-112 thousand steps with clang 23 and 3.0 million with GCC 16, all three together. The compilers stop at 1 million
+105 thousand steps with clang 23 and 3.0 million with GCC 16, all three together. The compilers stop at 1 million
 (clang) and 33 million (GCC) if nobody tells them otherwise. A map with 5,000 keys in any order takes GCC 13 less than
 30 seconds.
 
@@ -548,47 +548,47 @@ list of free blocks.
 
 | | GCC 16 | `std` | clang 23 | `std` |
 |---|---|---|---|---|
-| vector, push_back | 0.3 | 0.7 | 0.1 | 0.5 |
-| vector, insert and erase in the middle | 13.7 | 14.0 | 13.6 | 13.5 |
+| vector, push_back | 0.3 | 0.7 | 0.1 | 0.6 |
+| vector, insert and erase in the middle | 13.5 | 13.9 | 13.5 | 13.5 |
 | deque, first in, first out | 1.0 | 1.4 | 0.8 | 1.1 |
 | list, push_back | 1.4 | 3.6 | 1.4 | 3.6 |
 | string, push_back | 0.5 | 0.9 | 0.5 | 0.9 |
-| map, copy | 0.1 | 3.6 | 0.1 | 3.3 |
-| cfunction, call | 1.7 | 1.6 | 1.6 | 1.7 |
+| map, copy | 0.1 | 3.6 | 0.1 | 3.4 |
+| cfunction, call | 1.7 | 1.4 | 1.6 | 1.7 |
 | cfunction, make a large one | 3.1 | 13.0 | 3.2 | 13.0 |
-| set, find, random | 6.1 | 20.8 | 5.9 | 12.2 |
-| map, find, random | 6.1 | 22.1 | 5.9 | 12.1 |
-| map, fill, random | 22.4 | 42.2 | 23.6 | 48.1 |
-| map of texts, find, random | 51.3 | 47.7 | 54.1 | 60.7 |
+| set, find, random | 6.0 | 20.6 | 5.9 | 12.0 |
+| map, find, random | 6.0 | 22.0 | 5.9 | 12.2 |
+| map, fill, random | 22.3 | 41.8 | 23.3 | 48.2 |
+| map of texts, find, random | 50.8 | 47.7 | 54.6 | 60.6 |
 | unordered_map, find, random | 0.7 | 1.9 | 0.8 | 1.6 |
-| unordered_map, erase and insert again, random | 5.1 | 21.4 | 8.3 | 21.0 |
-| unordered_map of texts, find, random | 9.5 | 15.8 | 9.6 | 15.1 |
-| list, sort, random | 25.0 | 39.3 | 26.4 | 39.8 |
-| priority_queue, push all, pop all, random | 25.3 | 21.5 | 23.6 | 30.6 |
+| unordered_map, erase and insert again, random | 5.0 | 21.6 | 8.3 | 21.3 |
+| unordered_map of texts, find, random | 9.7 | 15.6 | 9.5 | 14.4 |
+| list, sort, random | 25.0 | 39.5 | 26.3 | 40.0 |
+| priority_queue, push all, pop all, random | 25.4 | 21.6 | 23.7 | 30.3 |
 
 "Random" means that each search asks for another key, and that other numbers are sorted each time. A processor learns an
 order that repeats, and then such figures look better than they are.
 
-With GCC 16, a search in a `set` of 1,000 numbers takes 9.5 ns, and in one of `std` 39.7. In an
+With GCC 16, a search in a `set` of 1,000 numbers takes 9.5 ns, and in one of `std` 39.8. In an
 `unordered_set` with 8 to 1,000 numbers it takes 0.7 ns if they are 1, 3, 5 and so on, where `std` takes 1.9.
-For 1,000 numbers from anywhere it is 3.0 ns, and 7.9 in `std`.
+For 1,000 numbers from anywhere it is 3.0 ns, and 8.0 in `std`.
 
-Of all 503 measurements with GCC 16, 80 are more than 10 % slower than in `std`, and 50 of 414 with clang 23. These
+Of all 524 measurements with GCC 16, 93 are more than 10 % slower than in `std`, and 48 of 435 with clang 23. These
 are the ones that you may notice, with GCC 16 if nothing else is said:
 
 - **Walking through a `list`, a `forward_list` or an unordered container** takes 1.0 ns for each element instead of
   0.8, because a number has to be turned into an address. A `deque` takes 0.5 instead of 0.3.
-- **Taking something out of a large `set` or `map` and putting it in again:** 139.2 ns instead of 104.2 at 1,000
-  elements, because all that is behind it moves. With texts as keys it is 671.5 instead of 236.0, and 199.5 instead of
-  132.1 for each one of 1,000 texts that are put in one by one. Do you do that a lot? Take an unordered one.
-- **Finding a number in a small `map` or `set`, if the order repeats:** 6.2 ns instead of 2.8, and the same as in `std`
+- **Taking something out of a large `set` or `map` and putting it in again:** 136.0 ns instead of 104.0 at 1,000
+  elements, because all that is behind it moves. With texts as keys it is 671.0 instead of 236.5, and 199.1 instead of
+  133.4 for each one of 1,000 texts that are put in one by one. Do you do that a lot? Take an unordered one.
+- **Finding a number in a small `map` or `set`, if the order repeats:** 6.1 ns instead of 3.1, and the same as in `std`
   with clang. A search without branches has nothing that the processor could learn.
 - **`[]`** checks its index, also at run time. At random places that is 0.4 ns instead of 0.3.
-- **A `priority_queue`:** 25.3 ns instead of 21.5 to put a number in and to take it out. With clang it is faster:
-  23.6 instead of 30.6.
-- **Replacing a part of a `string`** with clang: 8.4 ns instead of 5.4. Appending words of four letters takes 1.7 ns for
-  each letter instead of 0.3.
-- **Comparing two `unordered_map` with texts as keys:** 6.7 ns for each element instead of 4.7.
+- **A `priority_queue`:** 25.4 ns instead of 21.6 to put a number in and to take it out. With clang it is faster:
+  23.7 instead of 30.3.
+- **Putting something in the middle of a `string` and taking it out again:** 19.8 ns instead of 10.4. Assigning a word to
+  one takes 12.0 instead of 9.9. With clang both are as fast as in `std`.
+- **Comparing two `unordered_map` with texts as keys:** 6.1 ns for each element instead of 4.0.
 
 ## Install
 
@@ -600,7 +600,7 @@ ctc is a folder of headers, and has no dependencies.
 
   ```cmake
   include(FetchContent)
-  FetchContent_Declare(ctc GIT_REPOSITORY https://github.com/alexios-angel/compile-time-containers GIT_TAG main)
+  FetchContent_Declare(ctc GIT_REPOSITORY https://github.com/alexios-angel/compile-time-containers GIT_TAG v0.3.0)
   FetchContent_MakeAvailable(ctc)
   target_link_libraries(your_program PRIVATE ctc::ctc)
   ```
@@ -699,17 +699,21 @@ underscore belong to ctc itself. They are public only because a template argumen
 
 ## Moving from version 0.2
 
-Programs that were written for the first version compile unchanged as C++20, and its tests are still
-[here](tests/cxx20). What you could notice:
+The [tests of the first version](tests/cxx20) and two libraries that were written for it compile unchanged as C++20.
+Your program may need a change:
 
-- `ctc.hpp` doesn't bring in `<string_view>`, `<type_traits>`, `<utility>` and `<cstdlib>` any more. Include what you use.
-- `deque` and the unordered containers have no `data()`, because their elements don't begin at the first place, or
-  aren't in order. Their iterators, and those of the lists, are classes.
-- `ctc::string{'a', 'b'}` is `"ab"`. It was a mistake before.
-- `v.insert(v.begin(), v.front())` inserts what it says. It inserted something else before.
-- The unordered containers have no `<`, as in `std`.
-- The hash that you give to an unordered container is used now.
-- The Makefile is gone. CMake does it all.
+- **Includes.** `ctc.hpp` doesn't bring in `<string_view>`, `<type_traits>`, `<utility>` and `<cstdlib>` any more.
+  Include what you use.
+- **`data()`** is gone from `deque` and the unordered containers, because their elements don't begin at the first place,
+  or aren't in order. Use their iterators, which are classes now, as those of the lists are.
+- **`<`** is gone from the unordered containers, as in `std`. `==` is there.
+- **The hash** that you give to an unordered container is used now. Keys that are equal need equal hashes.
+- **CMake.** Ask for `find_package(ctc 0.3)`. A request for 0.2 isn't met by this version. The Makefile is gone.
+
+And two mistakes are mended:
+
+- `ctc::string{'a', 'b'}` is `"ab"`.
+- `v.insert(v.begin(), v.front())` inserts the first element. It inserted something else before.
 
 ## Contributing
 
