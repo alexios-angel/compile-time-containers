@@ -53,7 +53,7 @@ template <class A, class B> constexpr bool less_than(const A &a, const B &b) {
   return other != upto;
 }
 
-#if CTC_STANDARD >= 202002L
+#if CTC_STANDARD > 201703L
 /// The elements decide what the result is, and <compare> has to be included for
 /// it, as for every <=>.
 template <class A, class B>

@@ -93,7 +93,7 @@ CTC_EXPORT template <class A, class B, class C, class D>
 constexpr bool operator>=(const pair<A, B> &a, const pair<C, D> &b) {
   return !(a < b);
 }
-#if CTC_STANDARD >= 202002L
+#if CTC_STANDARD > 201703L
 CTC_EXPORT template <class A, class B, class C, class D>
 constexpr auto operator<=>(const pair<A, B> &a, const pair<C, D> &b)
     -> decltype(true ? a.first <=> b.first : a.second <=> b.second) {

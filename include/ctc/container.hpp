@@ -120,7 +120,7 @@ constexpr auto operator>=(const comparable<Kind, A> &a,
                           const comparable<Kind, B> &b) -> decltype(a < b) {
   return !(a < b);
 }
-#if CTC_STANDARD >= 202002L
+#if CTC_STANDARD > 201703L
 CTC_EXPORT template <class Kind, class A, class B>
 constexpr auto operator<=>(const comparable<Kind, A> &a,
                            const comparable<Kind, B> &b)
@@ -154,7 +154,7 @@ CTC_EXPORT inline constexpr from_range_t from_range{};
 
 /// The same container with exactly as much room as it needs:
 /// ctc::shrunk<value>().
-#if CTC_STANDARD >= 202002L
+#if CTC_STANDARD > 201703L
 CTC_EXPORT template <auto Container>
 #else
 CTC_EXPORT template <const auto &Container>

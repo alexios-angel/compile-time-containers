@@ -149,7 +149,7 @@ CTC_EXPORT template <class T, size_t N>
 constexpr bool operator>=(const array<T, N> &a, const array<T, N> &b) {
   return !(a < b);
 }
-#if CTC_STANDARD >= 202002L
+#if CTC_STANDARD > 201703L
 CTC_EXPORT template <class T, size_t N>
 constexpr auto operator<=>(const array<T, N> &a, const array<T, N> &b)
     -> decltype(detail::three_way(a, b)) {

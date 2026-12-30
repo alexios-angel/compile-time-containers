@@ -284,7 +284,7 @@ CTC_EXPORT template <class A, class B, class CharT = both_letters<A, B>>
 constexpr bool operator>=(const A &a, const B &b) {
   return view_of<CharT>(a).compare(b) >= 0;
 }
-#if CTC_STANDARD >= 202002L
+#if CTC_STANDARD > 201703L
 CTC_EXPORT template <class A, class B, class CharT = both_letters<A, B>>
 constexpr auto operator<=>(const A &a, const B &b) {
   return view_of<CharT>(a).compare(b) <=> 0;

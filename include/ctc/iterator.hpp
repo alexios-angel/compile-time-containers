@@ -11,7 +11,7 @@ namespace detail {
 
 // std works out the category of an iterator from what it can do, but only since
 // C++20. Before, it has to be told.
-#if CTC_STANDARD >= 202002L
+#if CTC_STANDARD > 201703L
 struct one_way {};
 struct counted_way {};
 struct two_ways {};

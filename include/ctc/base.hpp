@@ -21,7 +21,7 @@
 #else
 #include <cstddef> // std::byte
 #include <initializer_list>
-#if CTC_STANDARD < 202002L
+#if CTC_STANDARD <= 201703L
 #include <numeric> // the smallest header with the tags of iterators; later standards do without them
 #elif CTC_STANDARD > 202302L
 #include <new>
@@ -29,7 +29,7 @@
 #endif
 #endif
 
-#if CTC_STANDARD >= 202002L
+#if CTC_STANDARD > 201703L
 #define CTC_CONSTEXPR_20 constexpr
 #else
 #define CTC_CONSTEXPR_20

@@ -107,7 +107,9 @@ template <class Core> struct constructors : Core {
     this->append_range_(static_cast<Range &&>(range));
   }
   constexpr auto &operator=(std::initializer_list<value_type> list) {
-    return this->assign(list);
+    this->clear();
+    this->append_(list.begin(), list.end());
+    return this->me();
   }
 };
 

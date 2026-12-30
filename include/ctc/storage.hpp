@@ -63,7 +63,18 @@ inline constexpr bool always_filled =
 /// can be a template argument.
 template <class T, size_t N, spare = spare_of<T>> struct places {
   T items[N + (N == 0)]{};
+#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ == 10
+  // GCC 10 tells a place that was never used from one that is empty again.
+  static constexpr places make() noexcept {
+    places made;
+    for (T &one : made.items) {
+      one = T{};
+    }
+    return made;
+  }
+#else
   static constexpr places make() noexcept { return places(); }
+#endif
 };
 
 template <class T, size_t N> struct places<T, N, spare::zero> {
