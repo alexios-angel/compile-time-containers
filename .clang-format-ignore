@@ -14,7 +14,6 @@ include/ctc/pair.hpp
 include/ctc/queue.hpp
 include/ctc/set.hpp
 include/ctc/stack.hpp
-include/ctc/string.hpp
 include/ctc/unordered_map.hpp
 include/ctc/unordered_set.hpp
 include/ctc/utility.hpp
