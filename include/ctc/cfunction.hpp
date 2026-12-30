@@ -179,7 +179,7 @@ private:
                   alignof(holder<F>) <= alignof(void *) &&
                   noexcept(::new (CTC_AT(room_))
                                F{static_cast<F &&>(function)})) {
-      if (!__builtin_is_constant_evaluated()) {
+      if (!is_compiling()) {
         function_ =
             ::new (CTC_AT(room_)) holder<F>(static_cast<F &&>(function));
         return;
@@ -187,10 +187,12 @@ private:
     }
     function_ = new holder<F>(static_cast<F &&>(function));
   }
+  static constexpr bool is_compiling() noexcept {
+    return __builtin_is_constant_evaluated();
+  }
   constexpr bool is_elsewhere() const noexcept {
-    return __builtin_is_constant_evaluated() ||
-           static_cast<const void *>(function_) !=
-               static_cast<const void *>(room_);
+    return is_compiling() || static_cast<const void *>(function_) !=
+                                 static_cast<const void *>(room_);
   }
   CTC_CONSTEXPR_20 void take(cfunction &other) noexcept {
     if (other.function_ == nullptr) {

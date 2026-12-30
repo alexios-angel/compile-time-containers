@@ -134,7 +134,8 @@ template <class T, size_t N> struct places<T, N, spare::nothing> {
   constexpr explicit places(fill_all /*of them*/) : items{} {}
   places(const places &) = delete;
   places &operator=(const places &) = delete;
-  CTC_CONSTEXPR_20 ~places() {
+  CTC_CONSTEXPR_20 ~places() { end_all(); }
+  constexpr void end_all() noexcept {
     if constexpr (fills) {
       for (size_t i = 0; __builtin_is_constant_evaluated() && i < N; ++i) {
         items[i].~T();
