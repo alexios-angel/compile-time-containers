@@ -1,5 +1,6 @@
 # Instructions for AI assistants
 
+- Run `./check` before you say that something works. CI runs the same script.
 - Break new code on purpose, and see that a test notices.
 - Change the README when what a user sees changes.
 - Never change what is in `tests/cxx20/`. It shows that programs written for the first version

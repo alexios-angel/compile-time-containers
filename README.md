@@ -142,9 +142,8 @@ Nothing throws.
 Copy `include/` (it is self-contained, no dependencies), or:
 
 ```bash
-make            # compile the static_assert test suites (compiling IS the test)
-make CXX=clang++
-make single-header   # generate single-header/ctc.hpp (needs python3 + quom)
+cmake --workflow --preset debug   # builds the tests with sanitizers and runs them
+tools/single_header.py            # writes single-header/ctc.hpp
 ```
 
 ```cmake
@@ -152,10 +151,8 @@ find_package(ctc REQUIRED)            # or add_subdirectory / FetchContent
 target_link_libraries(app PRIVATE ctc::ctc)
 ```
 
-CMake ≥ 3.14. `cmake -B build && cmake --build build && ctest --test-dir
-build` builds the test suites and examples; `-DCTC_MODULE=ON` builds the
-experimental C++23 module (`import ctc;`). Packaging (DEB/RPM/pkg-config) via
-CPack, as in the sibling repos.
+CMake ≥ 3.14. `-DCTC_MODULE=ON` builds the module (`import ctc;`), which needs
+CMake 3.28. `cpack` makes packages from a build folder.
 
 ## Supported compilers
 
