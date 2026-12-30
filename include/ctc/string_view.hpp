@@ -391,8 +391,7 @@ CTC_EXPORT using u32string_view = basic_string_view<char32_t>;
 CTC_EXPORT using u8string_view = basic_string_view<char8_t>;
 #endif
 
-namespace detail {
-namespace texts {
+namespace detail::texts {
 
 /// The value of a digit in a system with more than ten of them.
 template <class CharT> constexpr int digit_of(CharT unit) {
@@ -458,8 +457,7 @@ constexpr Number read_number(basic_string_view<CharT> text, size_t *read,
   return static_cast<Number>(negative ? 0 - value : value);
 }
 
-} // namespace texts
-} // namespace detail
+} // namespace detail::texts
 
 } // namespace ctc
 
