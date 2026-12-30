@@ -538,7 +538,7 @@ In C++17 each of them costs 106 to 151 million more, because ctc needs `<numeric
 iterators. All of `<ctc.hpp>` is 330 with GCC 13, 389 with GCC 16 and 343 with clang 23.
 
 **To use while compiling.** 1,000 `push_back`, 500 insertions into a `map` and 10,000 letters for a `string` take
-111 thousand steps with clang 23 and 3.0 million with GCC 16, all three together. The compilers stop at 1 million
+112 thousand steps with clang 23 and 3.0 million with GCC 16, all three together. The compilers stop at 1 million
 (clang) and 33 million (GCC) if nobody tells them otherwise. A map with 5,000 keys in any order takes GCC 13 less than
 30 seconds.
 
