@@ -9,6 +9,7 @@
 #include "ctc/flat_set.hpp"
 #include "ctc/forward_list.hpp"
 #include "ctc/hash.hpp"
+#include "ctc/inplace_vector.hpp"
 #include "ctc/list.hpp"
 #include "ctc/map.hpp"
 #include "ctc/pair.hpp"
