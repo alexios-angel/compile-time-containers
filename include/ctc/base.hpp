@@ -77,6 +77,15 @@ extern "C" __declspec(noreturn) void __fastfail(unsigned int);
   ::ctc::detail::here { __VA_ARGS__ }
 #endif
 
+/// A condition that the processor shall guess, so that it goes on without
+/// waiting for the answer. Clang makes a branch of it if it is told so. GCC
+/// does what is faster by itself, and is slower if it is told.
+#if defined(__clang__)
+#define CTC_GUESSED(...) __builtin_expect((__VA_ARGS__), false)
+#else
+#define CTC_GUESSED(...) (__VA_ARGS__)
+#endif
+
 /// Ends the program or the compilation if the caller broke a promise. A
 /// function would take five times as many steps while compiling.
 #define CTC_REQUIRE(holds, otherwise)                                          \

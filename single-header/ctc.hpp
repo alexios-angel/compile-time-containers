@@ -111,6 +111,15 @@ extern "C" __declspec(noreturn) void __fastfail(unsigned int);
   ::ctc::detail::here { __VA_ARGS__ }
 #endif
 
+/// A condition that the processor shall guess, so that it goes on without
+/// waiting for the answer. Clang makes a branch of it if it is told so. GCC
+/// does what is faster by itself, and is slower if it is told.
+#if defined(__clang__)
+#define CTC_GUESSED(...) __builtin_expect((__VA_ARGS__), false)
+#else
+#define CTC_GUESSED(...) (__VA_ARGS__)
+#endif
+
 /// Ends the program or the compilation if the caller broke a promise. A
 /// function would take five times as many steps while compiling.
 #define CTC_REQUIRE(holds, otherwise)                                          \
@@ -3553,13 +3562,16 @@ struct sorted
     const auto &compare = this->get_();
     const auto &all = elements_.places_.items;
     size_t at = 0;
-    // No branch depends on the elements, because nobody could foresee it.
-    for (size_t rest = elements_.size_, half = (rest + 1) / 2; rest > 0;
-         rest -= half, half = (rest + 1) / 2) {
-      at += (Behind ? !compare(wanted, this->key_of_(all[at + half - 1]))
-                    : compare(this->key_of_(all[at + half - 1]), wanted))
-                ? half
-                : 0;
+    for (size_t rest = elements_.size_; rest > 0;) {
+      const size_t half = rest / 2;
+      if (CTC_GUESSED(Behind
+                          ? !compare(wanted, this->key_of_(all[at + half]))
+                          : compare(this->key_of_(all[at + half]), wanted))) {
+        at += half + 1;
+        rest -= half + 1;
+      } else {
+        rest = half;
+      }
     }
     return at;
   }
