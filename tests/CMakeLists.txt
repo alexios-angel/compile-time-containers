@@ -53,7 +53,9 @@ if(NOT MSVC)
   add_program(without-std without-std/main.cpp)
   target_compile_definitions(without-std PRIVATE CTC_STD_HEADER="std.hpp")
   target_include_directories(without-std PRIVATE without-std)
-  target_compile_options(without-std PRIVATE -nostdinc++)
+  # clang says that it doesn't need -stdlib=libc++ then.
+  target_compile_options(without-std PRIVATE -nostdinc++
+    $<$<CXX_COMPILER_ID:Clang,AppleClang>:-Wno-unused-command-line-argument>)
 endif()
 
 # One program with files of both standards.
