@@ -76,7 +76,8 @@ struct priority_queue
   template <class... Arguments>
   constexpr void emplace(Arguments &&...arguments) {
     this->c.emplace_back(static_cast<Arguments &&>(arguments)...);
-    rise(this->c.size() - 1);
+    const size_t last = this->c.size() - 1;
+    rise(0, last, static_cast<T &&>(this->c[last]));
   }
   constexpr void pop() {
     CTC_REQUIRE(!this->empty(), "ctc: the container is empty");
@@ -88,33 +89,29 @@ struct priority_queue
   }
 
 private:
-  /// Moves an element up until its parent isn't smaller.
-  constexpr void rise(size_t at) {
+  /// Puts an element into a place that isn't used, and moves it up until its
+  /// parent isn't smaller, but not above top.
+  constexpr void rise(size_t top, size_t at, T one) {
     const auto &compare = this->get_();
-    if (at == 0 || !compare(this->c[(at - 1) / 2], this->c[at])) {
-      return;
-    }
-    T one = static_cast<T &&>(this->c[at]);
-    for (; at > 0 && compare(this->c[(at - 1) / 2], one); at = (at - 1) / 2) {
+    for (; at > top && compare(this->c[(at - 1) / 2], one); at = (at - 1) / 2) {
       this->c[at] = static_cast<T &&>(this->c[(at - 1) / 2]);
     }
     this->c[at] = static_cast<T &&>(one);
   }
-  /// Puts an element into a place that isn't used, and moves it down until no
-  /// child is larger.
-  constexpr void sink(size_t at, size_t size, T one) {
+  /// Puts an element where it belongs below top, a place that isn't used. All
+  /// larger children move up first. It came from the end and nearly always
+  /// belongs there, so that asking on the way down would be for nothing.
+  constexpr void sink(size_t top, size_t size, T one) {
     const auto &compare = this->get_();
+    size_t at = top;
     for (size_t child = (2 * at) + 1; child < size; child = (2 * at) + 1) {
-      if (child + 1 < size && compare(this->c[child], this->c[child + 1])) {
-        ++child;
-      }
-      if (!compare(one, this->c[child])) {
-        break;
+      if (child + 1 < size) {
+        child += CTC_UNFORESEEN(compare(this->c[child], this->c[child + 1]), 1);
       }
       this->c[at] = static_cast<T &&>(this->c[child]);
       at = child;
     }
-    this->c[at] = static_cast<T &&>(one);
+    rise(top, at, static_cast<T &&>(one));
   }
   constexpr void order() {
     for (size_t at = this->c.size() / 2; at > 0; --at) {

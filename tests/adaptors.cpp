@@ -52,6 +52,11 @@ CHECK(drained(ctc::priority_queue<int, 9>(numbers, numbers + 8)) ==
 CHECK(drained(ctc::priority_queue<int, 9, greater>(numbers, numbers + 8)) ==
       ctc::vector<int, 8>{1, 1, 2, 3, 4, 5, 6, 9});
 CHECK(drained(ctc::priority_queue<int, 9>()).empty());
+// Here a heap that is made from the end would hide 8 below 1, if 9 went further
+// up than to where it began.
+constexpr int hidden[]{1, 5, 9, 2, 4, 8, 3};
+CHECK(drained(ctc::priority_queue<int, 9>(hidden, hidden + 7)) ==
+      ctc::vector<int, 7>{9, 8, 5, 4, 3, 2, 1});
 
 constexpr int largest() {
   ctc::priority_queue<int, 4> q;
