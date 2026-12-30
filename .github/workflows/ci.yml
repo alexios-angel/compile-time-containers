@@ -118,12 +118,17 @@ jobs:
       matrix:
         toolset: ["14.29", "14.4"]
         standard: [17, 20, 23]
+        flags: [""]
         exclude:
           - toolset: "14.29" # which has no C++23
             standard: 23
-    name: MSVC ${{ matrix.toolset }}, C++${{ matrix.standard }}
+        include: # From C++20 on, cl sets this flag by itself.
+          - {toolset: "14.4", standard: 17, flags: /permissive-}
+    name: MSVC ${{ matrix.toolset }}, C++${{ matrix.standard }} ${{ matrix.flags }}
     runs-on: windows-2022
     timeout-minutes: 40
+    env:
+      CL: ${{ matrix.flags }}
     defaults:
       run:
         shell: cmd
