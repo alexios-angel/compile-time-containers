@@ -69,9 +69,8 @@ template <class CharT> struct letter<CharT *> : without_const<CharT> {};
 template <class CharT, size_t M>
 struct letter<CharT[M]> : without_const<CharT> {};
 template <class Text>
-struct letter<Text, when<__is_class(Text) &&
-                         is_pointer<decltype(some<const Text &>().data())> &&
-                         sizeof(some<const Text &>().size()) != 0>>
+struct letter<Text, when<is_pointer<decltype(some<const Text &>().data())>,
+                         decltype(void(some<const Text &>().size()))>>
     : without_reference<decltype(*some<const Text &>().data())> {};
 template <class Text> using letter_of = typename letter<Text>::type;
 
