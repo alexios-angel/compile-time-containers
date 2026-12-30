@@ -15,6 +15,7 @@
 #include "ctc/pair.hpp"
 #include "ctc/queue.hpp"
 #include "ctc/set.hpp"
+#include "ctc/span.hpp"
 #include "ctc/stack.hpp"
 #include "ctc/string.hpp"
 #include "ctc/string_view.hpp"

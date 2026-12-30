@@ -128,6 +128,7 @@ See [Install](#install).
 | exactly N things, always | `ctc::array<T, N>` |
 | N times yes or no | `ctc::bitset<N>` |
 | text | `ctc::string<N>`, and `ctc::string_view` to look at a part of one |
+| to look at things that lie somewhere else | `ctc::span<T>`, as in C++20 |
 | to look something up by its name or number | `ctc::map<Key, Value, N>` |
 | to know whether something is there | `ctc::set<Key, N>` |
 | the same, for code that is written for the flat containers of C++23 | `ctc::flat_set<Key, N>`, `ctc::flat_multiset<Key, N>` |
@@ -248,6 +249,27 @@ constexpr auto build = [] {
 };
 constexpr auto squares = ctc::shrunk<build()>(); // a ctc::vector<int, 17>
 std::cout << squares.size() << " of " << squares.capacity() << "\n"; // 17 of 17
+```
+
+### Take any of them, without a template
+
+```c++
+#include "ctc.hpp"
+#include <iostream>
+
+constexpr int sum(ctc::span<const int> numbers) {
+  int all = 0;
+  for (int n : numbers) {
+    all += n;
+  }
+  return all;
+}
+
+int main() {
+  constexpr ctc::array<int, 5> five{1, 2, 3, 4, 5};
+  constexpr ctc::span all(five);
+  std::cout << sum(five) << " " << sum(all.first(2)) << " " << sum(all.last(2)) << " " << sum(all.subspan(1, 3)) << "\n"; // 15 3 9 9
+}
 ```
 
 ### Give a container to a template
@@ -462,6 +484,8 @@ And this is there, but not quite the same:
 - **`try_push_back` and `try_emplace_back` give a pointer**, where C++26 has a `std::optional<T &>`. `if (auto added =
   v.try_push_back(x))` and `*added` work with both. `try_append_range` was in earlier drafts and is still here.
   `unchecked_push_back` looks whether there is room, too.
+- **`span` takes pointers and ranges with `data()`**, but no other iterators. It is never `explicit`, and an array of
+  `std` gives one whose type doesn't know the size.
 - **`forward_list` knows its `size()`.**
 
 ### C++17 and C++20
