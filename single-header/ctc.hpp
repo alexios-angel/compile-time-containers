@@ -4891,203 +4891,214 @@ struct unordered_multimap
 } // namespace ctc
 
 #endif
-#ifndef CTC__STACK__HPP
-#define CTC__STACK__HPP
+#ifndef CTC_STACK_HPP
+#define CTC_STACK_HPP
+
+// What stack, queue and priority_queue share: they hand on what another
+// container does.
+#ifndef CTC_ADAPTOR_HPP
+#define CTC_ADAPTOR_HPP
 
 
-// std::stack over a ctc container. The underlying container is a
-// public member (std keeps it protected; public keeps the adaptor a
-// structural type), named c like std's.
+namespace ctc::detail {
+
+/// The container is public and has the name that it has in std, where it is
+/// protected. Only so an adaptor can be a template argument.
+template <class Kind, class Self, class T, class Container>
+struct adaptor : comparable<Kind, Self> {
+  using container_type = Container;
+  using value_type = T;
+  using size_type = size_t;
+  using reference = T &;
+  using const_reference = const T &;
+  static constexpr bool moves_quietly = noexcept(Container(some<Container>()));
+
+  Container c{};
+
+  adaptor() = default;
+  constexpr explicit adaptor(const Container &container) : c(container) {}
+  constexpr explicit adaptor(Container &&container)
+      : c(static_cast<Container &&>(container)) {}
+  template <class It, class = only_iterators<It>>
+  constexpr adaptor(It from, It upto) : c(from, upto) {}
+  template <class Tag, class Range, class = when<is_range_tag<Tag>>>
+  constexpr adaptor(Tag /*from_range*/, Range &&range) {
+    push_range(static_cast<Range &&>(range));
+  }
+
+  [[nodiscard]] constexpr bool empty() const noexcept { return c.empty(); }
+  /// Whether there is no room for another element.
+  [[nodiscard]] constexpr bool full() const noexcept { return c.full(); }
+  constexpr size_t size() const noexcept { return c.size(); }
+  static constexpr size_t capacity() noexcept { return Container::capacity(); }
+
+  constexpr void push(const T &value) { self().emplace(value); }
+  constexpr void push(T &&value) { self().emplace(static_cast<T &&>(value)); }
+  template <class... Arguments>
+  constexpr decltype(auto) emplace(Arguments &&...arguments) {
+    return c.emplace_back(static_cast<Arguments &&>(arguments)...);
+  }
+  template <class Range> constexpr void push_range(Range &&range) {
+    for (auto &&element : range) {
+      self().emplace(static_cast<decltype(element) &&>(element));
+    }
+  }
+  constexpr void swap(Self &other) noexcept(moves_quietly) {
+    exchange(self(), other);
+  }
+  constexpr const Container &compared_() const noexcept { return c; }
+
+private:
+  constexpr Self &self() noexcept { return static_cast<Self &>(*this); }
+};
+
+} // namespace ctc::detail
+
+#endif
 
 namespace ctc {
 
-CTC_EXPORT template <typename T, size_t N, typename Container = vector<T, N>> struct stack {
-	using container_type = Container;
-	using value_type = T;
-	using size_type = size_t;
-	using reference = T &;
-	using const_reference = const T &;
+namespace detail {
+struct stack_kind;
+}
 
-	Container c{};
+/// std::stack with room for N elements inside itself.
+CTC_EXPORT template <class T, size_t N, class Container = vector<T, N>>
+struct stack : detail::adaptor<detail::stack_kind, stack<T, N, Container>, T,
+                               Container> {
+  using detail::adaptor<detail::stack_kind, stack<T, N, Container>, T,
+                        Container>::adaptor;
+  stack() = default;
 
-	constexpr size_type size() const noexcept {
-		return c.size();
-	}
-	static constexpr size_type capacity() noexcept {
-		return Container::capacity();
-	}
-	constexpr bool empty() const noexcept {
-		return c.empty();
-	}
-	constexpr bool full() const noexcept {
-		return c.full();
-	}
-
-	constexpr void push(const T & value) {
-		c.push_back(value);
-	}
-	template <typename... Args> constexpr reference emplace(Args &&... args) {
-		return c.emplace_back(static_cast<Args &&>(args)...);
-	}
-	constexpr void pop() {
-		if (c.empty()) {
-			detail::precondition_violated("ctc::stack: pop on an empty stack");
-		}
-		c.pop_back();
-	}
-	constexpr reference top() {
-		return c.back();
-	}
-	constexpr const_reference top() const {
-		return c.back();
-	}
-
-	friend constexpr bool operator==(const stack &, const stack &) = default;
+  constexpr T &top() { return this->c.back(); }
+  constexpr const T &top() const { return this->c.back(); }
+  constexpr void pop() { this->c.pop_back(); }
 };
+
+template <class Container>
+stack(Container)
+    -> stack<typename Container::value_type, Container::capacity(), Container>;
 
 } // namespace ctc
 
 #endif
-#ifndef CTC__QUEUE__HPP
-#define CTC__QUEUE__HPP
+#ifndef CTC_QUEUE_HPP
+#define CTC_QUEUE_HPP
 
-
-#ifndef CTC_IN_A_MODULE
-#include <type_traits>
-#endif
-
-// std::queue and std::priority_queue over ctc containers. The
-// underlying container is a public member (std keeps it protected;
-// public keeps the adaptors structural), named c like std's.
 
 namespace ctc {
 
-CTC_EXPORT template <typename T, size_t N, typename Container = deque<T, N>> struct queue {
-	using container_type = Container;
-	using value_type = T;
-	using size_type = size_t;
-	using reference = T &;
-	using const_reference = const T &;
+namespace detail {
+struct queue_kind;
+struct priority_queue_kind;
+} // namespace detail
 
-	Container c{};
+/// std::queue with room for N elements inside itself.
+CTC_EXPORT template <class T, size_t N, class Container = deque<T, N>>
+struct queue : detail::adaptor<detail::queue_kind, queue<T, N, Container>, T,
+                               Container> {
+  using detail::adaptor<detail::queue_kind, queue<T, N, Container>, T,
+                        Container>::adaptor;
+  queue() = default;
 
-	constexpr size_type size() const noexcept {
-		return c.size();
-	}
-	static constexpr size_type capacity() noexcept {
-		return Container::capacity();
-	}
-	constexpr bool empty() const noexcept {
-		return c.empty();
-	}
-	constexpr bool full() const noexcept {
-		return c.full();
-	}
-
-	constexpr void push(const T & value) {
-		c.push_back(value);
-	}
-	template <typename... Args> constexpr reference emplace(Args &&... args) {
-		return c.emplace_back(static_cast<Args &&>(args)...);
-	}
-	constexpr void pop() {
-		if (c.empty()) {
-			detail::precondition_violated("ctc::queue: pop on an empty queue");
-		}
-		c.pop_front();
-	}
-	constexpr reference front() {
-		return c.front();
-	}
-	constexpr const_reference front() const {
-		return c.front();
-	}
-	constexpr reference back() {
-		return c.back();
-	}
-	constexpr const_reference back() const {
-		return c.back();
-	}
-
-	friend constexpr bool operator==(const queue &, const queue &) = default;
+  constexpr T &front() { return this->c.front(); }
+  constexpr const T &front() const { return this->c.front(); }
+  constexpr T &back() { return this->c.back(); }
+  constexpr const T &back() const { return this->c.back(); }
+  constexpr void pop() { this->c.pop_front(); }
 };
 
-// std::priority_queue: a binary max-heap (with the default ctc::less,
-// top() is the largest element, like std). The heap layout depends on
-// the push/pop history, so unlike the canonical-layout containers,
-// equal contents do NOT guarantee equivalent template arguments here -
-// only operator== equality of the underlying storage.
-CTC_EXPORT template <typename T, size_t N, typename Compare = less, typename Container = vector<T, N>> struct priority_queue {
-	static_assert(std::is_empty_v<Compare>, "ctc::priority_queue: Compare must be stateless (it is not stored)");
+template <class Container>
+queue(Container)
+    -> queue<typename Container::value_type, Container::capacity(), Container>;
 
-	using container_type = Container;
-	using value_type = T;
-	using size_type = size_t;
-	using const_reference = const T &;
-	using value_compare = Compare;
+/// std::priority_queue with room for N elements inside itself. As in std, its
+/// largest element is on top.
+CTC_EXPORT template <class T, size_t N, class Compare = less,
+                     class Container = vector<T, N>>
+struct priority_queue
+    : detail::adaptor<detail::priority_queue_kind,
+                      priority_queue<T, N, Compare, Container>, T, Container>,
+      detail::function_of<Compare> {
+  using base =
+      detail::adaptor<detail::priority_queue_kind,
+                      priority_queue<T, N, Compare, Container>, T, Container>;
+  using value_compare = Compare;
 
-	Container c{};
+  priority_queue() = default;
+  constexpr explicit priority_queue(const Compare &compare)
+      : detail::function_of<Compare>(compare) {}
+  constexpr priority_queue(const Compare &compare, const Container &container)
+      : base(container), detail::function_of<Compare>(compare) {
+    order();
+  }
+  constexpr priority_queue(const Compare &compare, Container &&container)
+      : base(static_cast<Container &&>(container)),
+        detail::function_of<Compare>(compare) {
+    order();
+  }
+  template <class It, class = detail::only_iterators<It>>
+  constexpr priority_queue(It from, It upto, const Compare &compare = Compare())
+      : base(from, upto), detail::function_of<Compare>(compare) {
+    order();
+  }
+  template <class Tag, class Range,
+            class = detail::when<detail::is_range_tag<Tag>>>
+  constexpr priority_queue(Tag /*from_range*/, Range &&range,
+                           const Compare &compare = Compare())
+      : detail::function_of<Compare>(compare) {
+    this->push_range(static_cast<Range &&>(range));
+  }
 
-	constexpr size_type size() const noexcept {
-		return c.size();
-	}
-	static constexpr size_type capacity() noexcept {
-		return Container::capacity();
-	}
-	constexpr bool empty() const noexcept {
-		return c.empty();
-	}
-	constexpr bool full() const noexcept {
-		return c.full();
-	}
+  constexpr const T &top() const { return this->c.front(); }
+  template <class... Arguments>
+  constexpr void emplace(Arguments &&...arguments) {
+    this->c.emplace_back(static_cast<Arguments &&>(arguments)...);
+    rise(this->c.size() - 1);
+  }
+  constexpr void pop() {
+    CTC_REQUIRE(!this->empty(), "ctc: the container is empty");
+    const size_t last = this->c.size() - 1;
+    if (last > 0) {
+      sink(0, last, static_cast<T &&>(this->c[last]));
+    }
+    this->c.pop_back();
+  }
 
-	constexpr const_reference top() const {
-		return c.front();
-	}
-
-	constexpr void push(const T & value) {
-		c.push_back(value);
-		// sift up
-		size_type i = c.size() - 1;
-		while (i > 0) {
-			const size_type parent = (i - 1) / 2;
-			if (Compare{}(c[parent], c[i])) {
-				const T temporary = c[parent];
-				c[parent] = c[i];
-				c[i] = temporary;
-				i = parent;
-			} else {
-				break;
-			}
-		}
-	}
-	constexpr void pop() {
-		if (c.empty()) {
-			detail::precondition_violated("ctc::priority_queue: pop on an empty priority_queue");
-		}
-		c[0] = c[c.size() - 1];
-		c.pop_back();
-		// sift down
-		size_type i = 0;
-		while (true) {
-			const size_type left = 2 * i + 1;
-			const size_type right = 2 * i + 2;
-			size_type largest = i;
-			if (left < c.size() && Compare{}(c[largest], c[left])) {
-				largest = left;
-			}
-			if (right < c.size() && Compare{}(c[largest], c[right])) {
-				largest = right;
-			}
-			if (largest == i) {
-				break;
-			}
-			const T temporary = c[i];
-			c[i] = c[largest];
-			c[largest] = temporary;
-			i = largest;
-		}
-	}
+private:
+  /// Moves an element up until its parent isn't smaller.
+  constexpr void rise(size_t at) {
+    const auto &compare = this->get_();
+    if (at == 0 || !compare(this->c[(at - 1) / 2], this->c[at])) {
+      return;
+    }
+    T one = static_cast<T &&>(this->c[at]);
+    for (; at > 0 && compare(this->c[(at - 1) / 2], one); at = (at - 1) / 2) {
+      this->c[at] = static_cast<T &&>(this->c[(at - 1) / 2]);
+    }
+    this->c[at] = static_cast<T &&>(one);
+  }
+  /// Puts an element into a place that isn't used, and moves it down until no
+  /// child is larger.
+  constexpr void sink(size_t at, size_t size, T one) {
+    const auto &compare = this->get_();
+    for (size_t child = 2 * at + 1; child < size; child = 2 * at + 1) {
+      if (child + 1 < size && compare(this->c[child], this->c[child + 1])) {
+        ++child;
+      }
+      if (!compare(one, this->c[child])) {
+        break;
+      }
+      this->c[at] = static_cast<T &&>(this->c[child]);
+      at = child;
+    }
+    this->c[at] = static_cast<T &&>(one);
+  }
+  constexpr void order() {
+    for (size_t at = this->c.size() / 2; at > 0; --at) {
+      sink(at - 1, this->c.size(), static_cast<T &&>(this->c[at - 1]));
+    }
+  }
 };
 
 } // namespace ctc
