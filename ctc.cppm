@@ -2,12 +2,8 @@
 module;
 
 #include <cstddef>
-#include <cstdlib>
 #include <initializer_list>
-#include <iosfwd>
-#include <string_view>
-#include <type_traits>
-#include <utility>
+#include <new>
 
 export module ctc;
 
