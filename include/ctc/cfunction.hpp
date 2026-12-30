@@ -216,7 +216,8 @@ private:
   callable *function_ = nullptr;
   union {
     char none_;
-    alignas(void *) unsigned char room_[4 * sizeof(void *)];
+    void *aligned_; // as alignas would, but MSVC warns of its padding
+    unsigned char room_[4 * sizeof(void *)];
   };
 };
 
