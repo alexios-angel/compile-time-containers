@@ -26,23 +26,34 @@ jobs:
       - name: Make the packages
         run: |
           cmake -B build -G Ninja -DCTC_BUILD_TESTS=OFF
-          cd build && cpack -G "TGZ;ZIP;DEB"
-          mkdir ../dist && cp ctc-*.tar.gz ctc-*.zip *.deb ../single-header/ctc.hpp ../dist
-      # What is in the packages, not what is in this folder.
+          cd build
+          cpack -G "TGZ;ZIP;DEB"
+          mkdir ../dist
+          cp ctc-*.tar.gz ctc-*.zip *.deb ../single-header/ctc.hpp ../dist
+      # What is in the packages, not what is in this folder. Each command has a line of its own: the
+      # shell goes on if one fails that another follows after &&.
       - name: Build a program with each of them
         run: |
-          mkdir try && cd try
+          mkdir try
+          cd try
           printf '%s\n' '#include <ctc.hpp>' 'constexpr ctc::map<int, int, 4> codes{{1, 0}, {2, 5}};' \
             'static_assert(codes.at(2) == 5);' 'int main(int count, char **) { return codes.at(count); }' > try.cpp
           printf '%s\n' 'cmake_minimum_required(VERSION 3.14)' 'project(try CXX)' 'find_package(ctc 0.3 REQUIRED)' \
             'add_executable(try try.cpp)' 'target_link_libraries(try ctc::ctc)' > CMakeLists.txt
-          tar xzf ../dist/ctc-*.tar.gz && unzip -q ../dist/ctc-*.zip -d zip
+          tar xzf ../dist/ctc-*.tar.gz
+          unzip -q ../dist/ctc-*.zip -d zip
           for folder in "$PWD"/ctc-* "$PWD"/zip/ctc-*; do
-            rm -rf build && cmake -B build -G Ninja -DCMAKE_PREFIX_PATH="$folder" && cmake --build build && build/try
+            rm -rf build
+            cmake -B build -G Ninja -DCMAKE_PREFIX_PATH="$folder"
+            cmake --build build
+            build/try
           done
-          g++ -std=c++17 -I ../dist try.cpp -o single && ./single
+          g++ -std=c++17 -I ../dist try.cpp -o single
+          ./single
           sudo apt-get install --yes ../dist/*.deb
-          g++ -std=c++17 $(pkg-config --cflags ctc) try.cpp -o installed && ./installed
+          flags=$(pkg-config --cflags ctc)
+          g++ -std=c++17 $flags try.cpp -o installed
+          ./installed
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
