@@ -143,6 +143,12 @@ struct basic_string : detail::string_base<basic_string<CharT, N>, CharT, N> {
     }
     return *this;
   }
+  /// A pointer comes by value, as in std. A lambda would have to keep it
+  /// otherwise, and the compiler would lose sight of the text.
+  constexpr basic_string &append(const CharT *text) {
+    this->append_some_(text, detail::texts::length_of(text));
+    return *this;
+  }
   constexpr basic_string &append(std::initializer_list<CharT> list) {
     return append(list.begin(), list.end());
   }
@@ -217,6 +223,7 @@ struct basic_string : detail::string_base<basic_string<CharT, N>, CharT, N> {
   constexpr basic_string &operator+=(const Text &text) {
     return append(text);
   }
+  constexpr basic_string &operator+=(const CharT *text) { return append(text); }
   constexpr basic_string &operator+=(std::initializer_list<CharT> list) {
     return append(list);
   }
@@ -235,30 +242,34 @@ struct basic_string : detail::string_base<basic_string<CharT, N>, CharT, N> {
   }
 
 private:
-  /// Puts letters in the place of a part of this text.
+  /// Puts letters in the place of a part of this text. It is so small that it
+  /// becomes a part of its caller, where the compiler may know the text. What
+  /// follows is the same function for every kind of text.
   template <class First, class... Rest>
   constexpr basic_string &change(size_t at, size_t count, const First &first,
                                  const Rest &...rest) {
-    count = this->substr(at, count).size();
     if constexpr (detail::texts::are_a_text<CharT, First, Rest...>) {
-      const view_type by = detail::texts::view_of<CharT>(first, rest...);
-      if (!moves_with(by, at, count)) {
-        return change_to(at, count, by);
-      }
+      return change_to(at, count,
+                       detail::texts::view_of<CharT>(first, rest...));
+    } else {
+      return put_in(at, count, basic_string().append(first, rest...).view());
     }
-    return change_to(at, count, basic_string().append(first, rest...).view());
+  }
+  constexpr basic_string &change_to(size_t at, size_t count, view_type by) {
+    return moves_with(by, at, count)
+               ? put_in(at, count, basic_string(by).view())
+               : put_in(at, count, by);
   }
   /// Whether letters may be a part of this text that other letters are written
   /// to before they are read. While compiling, nobody can ask where they are.
   constexpr bool moves_with(view_type by, size_t at, size_t count) const {
-    if (by.empty() || at == this->size_ || (at == 0 && count == this->size_)) {
-      return false;
-    }
     const CharT *const here = this->data();
-    return __builtin_is_constant_evaluated() ||
-           (by.end() > here && by.begin() < here + this->size_);
+    return (__builtin_is_constant_evaluated() ||
+            (by.end() > here && by.begin() < here + this->size_)) &&
+           !by.empty() && at != this->size_ && (at != 0 || count < this->size_);
   }
-  constexpr basic_string &change_to(size_t at, size_t count, view_type by) {
+  constexpr basic_string &put_in(size_t at, size_t count, view_type by) {
+    count = this->substr(at, count).size();
     const size_t before = this->size_;
     const size_t size = before - count + by.size();
     CTC_REQUIRE(by.size() <= N - (before - count),
