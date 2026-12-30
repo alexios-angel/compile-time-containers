@@ -9,6 +9,4 @@ include/ctc/array.hpp
 include/ctc/cfunction.hpp
 include/ctc/queue.hpp
 include/ctc/stack.hpp
-include/ctc/unordered_map.hpp
-include/ctc/unordered_set.hpp
 include/ctc/utility.hpp
