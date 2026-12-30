@@ -68,6 +68,25 @@ constexpr int largest() {
 }
 CHECK(largest() == 3);
 
+/// All of them as parts of something else.
+struct parts {
+  ctc::stack<int, 8> s;
+  ctc::queue<int, 4> q;
+  ctc::priority_queue<int, 8> p;
+};
+constexpr int tops() {
+  parts all;
+  for (const int i : {4, 7, 2}) {
+    all.s.push(i);
+    all.q.push(i);
+    all.p.push(i);
+  }
+  all.p.push_range(all.q.c);
+  all.s.push_range(all.q.c);
+  return all.s.top() * 100 + all.q.front() * 10 + all.p.top();
+}
+CHECK(tops() == 247);
+
 static_assert(std::is_same_v<decltype(ctc::stack(ctc::vector<int, 4>{})),
                              ctc::stack<int, 4>> &&
               std::is_same_v<decltype(ctc::queue(ctc::deque<int, 4>{})),

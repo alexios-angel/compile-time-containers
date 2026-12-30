@@ -4,6 +4,7 @@
 #include <ctc/list.hpp>
 #include <ctc/map.hpp>
 #include <ctc/set.hpp>
+#include <ctc/stack.hpp>
 #include <ctc/string.hpp>
 #include <ctc/unordered_map.hpp>
 #include <ctc/vector.hpp>
@@ -26,6 +27,7 @@ using chain = ctc::list<int, 4>;
 using line = ctc::deque<int, 4>;
 using few = ctc::set<int, 4>;
 using pairs = ctc::unordered_map<int, int, 4>;
+using pile = ctc::stack<int, 4>;
 
 template <class Container, class Question>
 constexpr bool ask(const Container &container, Question question) {
@@ -82,6 +84,7 @@ CHECK_SHARED(ASK(few({2, 1}), c.contains(2) && c.count(3) == 0));
 CHECK_SHARED(AFTER(few({2, 1}), c.insert(3); c.erase(1)) == few{2, 3});
 CHECK_SHARED(AFTER(pairs({{1, 2}}), c[3] = 4; ++c.at(1)) ==
              pairs{{3, 4}, {1, 3}});
+CHECK(AFTER(pile(), c.push(1); c.push(2)).top() == 2);
 
 // MSVC can do everything with a container that is a member of the element. The
 // value of a map is one.

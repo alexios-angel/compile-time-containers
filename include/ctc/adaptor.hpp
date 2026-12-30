@@ -38,24 +38,21 @@ struct adaptor : comparable<Kind, Self> {
   static constexpr size_t capacity() noexcept { return Container::capacity(); }
 
   /// Puts an element in. There has to be room for it.
-  constexpr void push(const T &value) { self().emplace(value); }
-  constexpr void push(T &&value) { self().emplace(static_cast<T &&>(value)); }
+  constexpr void push(const T &value) { emplace(value); }
+  constexpr void push(T &&value) { emplace(static_cast<T &&>(value)); }
   template <class... Arguments>
   constexpr decltype(auto) emplace(Arguments &&...arguments) {
     return c.emplace_back(static_cast<Arguments &&>(arguments)...);
   }
   template <class Range> constexpr void push_range(Range &&range) {
     for (auto &&element : range) {
-      self().emplace(static_cast<decltype(element) &&>(element));
+      emplace(static_cast<decltype(element) &&>(element));
     }
   }
   constexpr void swap(Self &other) noexcept(moves_quietly) {
-    exchange(self(), other);
+    exchange(static_cast<Self &>(*this), other);
   }
   constexpr const Container &compared_() const noexcept { return c; }
-
-private:
-  constexpr Self &self() noexcept { return static_cast<Self &>(*this); }
 };
 
 } // namespace ctc::detail

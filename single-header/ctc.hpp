@@ -5707,24 +5707,21 @@ struct adaptor : comparable<Kind, Self> {
   static constexpr size_t capacity() noexcept { return Container::capacity(); }
 
   /// Puts an element in. There has to be room for it.
-  constexpr void push(const T &value) { self().emplace(value); }
-  constexpr void push(T &&value) { self().emplace(static_cast<T &&>(value)); }
+  constexpr void push(const T &value) { emplace(value); }
+  constexpr void push(T &&value) { emplace(static_cast<T &&>(value)); }
   template <class... Arguments>
   constexpr decltype(auto) emplace(Arguments &&...arguments) {
     return c.emplace_back(static_cast<Arguments &&>(arguments)...);
   }
   template <class Range> constexpr void push_range(Range &&range) {
     for (auto &&element : range) {
-      self().emplace(static_cast<decltype(element) &&>(element));
+      emplace(static_cast<decltype(element) &&>(element));
     }
   }
   constexpr void swap(Self &other) noexcept(moves_quietly) {
-    exchange(self(), other);
+    exchange(static_cast<Self &>(*this), other);
   }
   constexpr const Container &compared_() const noexcept { return c; }
-
-private:
-  constexpr Self &self() noexcept { return static_cast<Self &>(*this); }
 };
 
 } // namespace ctc::detail
@@ -5798,6 +5795,16 @@ struct CTC_EMPTY_BASES priority_queue
 
   /// The largest element.
   constexpr const T &top() const { return this->c.front(); }
+  // The base has these, too, but with its own emplace(). It can't call this
+  // one: GCC 9 and 10 don't find the way while compiling, if the queue is a
+  // part of something else.
+  constexpr void push(const T &value) { emplace(value); }
+  constexpr void push(T &&value) { emplace(static_cast<T &&>(value)); }
+  template <class Range> constexpr void push_range(Range &&range) {
+    for (auto &&element : range) {
+      emplace(static_cast<decltype(element) &&>(element));
+    }
+  }
   template <class... Arguments>
   constexpr void emplace(Arguments &&...arguments) {
     this->c.emplace_back(static_cast<Arguments &&>(arguments)...);

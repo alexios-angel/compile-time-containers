@@ -639,7 +639,7 @@ std::cout << rows[1].size() << "\n"; // 3
 
 | It takes | It refuses |
 |---|---|
-| `emplace_back`, `emplace_front`, `pop_back`, `resize`, `clear`, `=` with another container | `push_back`, `push_front`, `push`, `assign`, `= {...}`, `swap`, `insert` and `erase` of one element |
+| `emplace_back`, `emplace_front`, `push`, `pop_back`, `resize`, `clear`, `=` with another container | `push_back`, `push_front`, `assign`, `= {...}`, `swap`, `insert` and `erase` of one element |
 | `[]` with a number, `front`, `back`, `data`, `size`, `empty`, `find`, loops | `[]` and `at` with a key, `contains`, `count`, `full`, `rbegin`, `cbegin` |
 | `+=`, `append`, `insert`, `assign`, `==` and `<` of strings | `==` and `<` of other containers |
 
