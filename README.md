@@ -473,6 +473,8 @@ And this is there, but not quite the same:
   the first one, as in `std`.
 - **The key of a map can be changed** through an iterator, because `ctc::pair<Key, Value>` has no `const` in it. Don't.
 - **`string{3, 'x'}` is `"xxx"`.** That is another promise of the first version.
+- **`string NAME("text")` without a size needs C++20**, and version 19 of clang, because `string` is another name for
+  `basic_string<char, N>`. `basic_string NAME("text")` has no such limit.
 - **`>>` and `getline` stop when a string is full**, and what is left stays in the stream.
 - **`string + text` has room for both**, so its type is a longer string.
 - **An erased element of an unordered container makes the others move while compiling**, so don't keep iterators then.
