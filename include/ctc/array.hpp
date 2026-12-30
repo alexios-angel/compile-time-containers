@@ -91,8 +91,13 @@ CTC_EXPORT template <class T, size_t N> struct array {
       element = value;
     }
   }
-  constexpr void swap(array &other) { detail::exchange(*this, other); }
-  friend constexpr void swap(array &a, array &b) { a.swap(b); }
+  constexpr void
+  swap(array &other) noexcept(noexcept(detail::exchange(*this, other))) {
+    detail::exchange(*this, other);
+  }
+  friend constexpr void swap(array &a, array &b) noexcept(noexcept(a.swap(b))) {
+    a.swap(b);
+  }
 };
 
 template <class T, class... More>

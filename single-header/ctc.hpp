@@ -37,7 +37,7 @@ SOFTWARE.
 #ifndef CTC_BASE_HPP
 #define CTC_BASE_HPP
 
-#if defined(_MSVC_LANG)
+#ifdef _MSVC_LANG
 #define CTC_STANDARD _MSVC_LANG
 #else
 #define CTC_STANDARD __cplusplus
@@ -92,12 +92,12 @@ extern "C" __declspec(noreturn) void __fastfail(unsigned int);
 
 // Clang moves memory in one step while compiling. GCC can only do it at run
 // time, and MSVC has no such builtin.
-#if defined(__clang__)
+#ifdef __clang__
 #define CTC_CAN_MOVE_MEMORY() true
 #elif defined(__GNUC__)
 #define CTC_CAN_MOVE_MEMORY() !__builtin_is_constant_evaluated()
 #endif
-#if defined(CTC_CAN_MOVE_MEMORY)
+#ifdef CTC_CAN_MOVE_MEMORY
 #define CTC_MOVE_MEMORY(to, from, bytes)                                       \
   static_cast<void>(__builtin_memmove(to, from, bytes))
 #else
@@ -118,7 +118,7 @@ extern "C" __declspec(noreturn) void __fastfail(unsigned int);
 /// A condition that the processor shall guess, so that it goes on without
 /// waiting for the answer. Clang makes a branch of it if it is told so. GCC
 /// does what is faster by itself, and is slower if it is told.
-#if defined(__clang__)
+#ifdef __clang__
 #define CTC_GUESSED(...) __builtin_expect((__VA_ARGS__), false)
 #else
 #define CTC_GUESSED(...) (__VA_ARGS__)
@@ -222,10 +222,20 @@ template <class T> constexpr bool accepts(const T & /*value*/) noexcept {
   return true;
 }
 
-template <class T> constexpr void exchange(T &a, T &b) {
+template <class T>
+constexpr void exchange(T &a,
+                        T &b) noexcept(noexcept(T(static_cast<T &&>(a))) &&
+                                       noexcept(a = static_cast<T &&>(b))) {
   T kept = static_cast<T &&>(a);
   a = static_cast<T &&>(b);
   b = static_cast<T &&>(kept);
+}
+
+constexpr size_t smaller_of(size_t a, size_t b) noexcept {
+  return b < a ? b : a;
+}
+constexpr size_t larger_of(size_t a, size_t b) noexcept {
+  return a < b ? b : a;
 }
 
 /// A type that can be read and moved on, which numbers can't.
@@ -572,8 +582,13 @@ CTC_EXPORT template <class T, size_t N> struct array {
       element = value;
     }
   }
-  constexpr void swap(array &other) { detail::exchange(*this, other); }
-  friend constexpr void swap(array &a, array &b) { a.swap(b); }
+  constexpr void
+  swap(array &other) noexcept(noexcept(detail::exchange(*this, other))) {
+    detail::exchange(*this, other);
+  }
+  friend constexpr void swap(array &a, array &b) noexcept(noexcept(a.swap(b))) {
+    a.swap(b);
+  }
 };
 
 template <class T, class... More>
@@ -820,7 +835,8 @@ private:
   template <class F> CTC_CONSTEXPR_20 void hold(F &&function) {
     if constexpr (sizeof(holder<F>) <= sizeof(room_) &&
                   alignof(holder<F>) <= alignof(void *) &&
-                  noexcept(static_cast<F>(static_cast<F &&>(function)))) {
+                  noexcept(::new (CTC_AT(room_))
+                               F(static_cast<F &&>(function)))) {
       if (!__builtin_is_constant_evaluated()) {
         function_ =
             ::new (CTC_AT(room_)) holder<F>(static_cast<F &&>(function));
@@ -900,11 +916,11 @@ cfunction(F)
 namespace ctc::detail {
 
 /// What is in a place that isn't used.
-enum class spare {
+enum class spare : unsigned char {
   value, // T{}
   zero, // an element whose bytes are zero, as the compiler can't work out a T{}
   bytes, // no element, but it can be copied and forgotten as bytes are
-  nothing
+  nothing,
 };
 
 template <class T, class = void>
@@ -946,9 +962,8 @@ template <class T> inline constexpr bool has_constant_zero = false;
 #endif
 
 template <class T> constexpr spare choose_spare() {
-  if constexpr (!CTC_IS_TRIVIALLY_DESTRUCTIBLE(T)) {
-    return spare::nothing;
-  } else if constexpr (__is_assignable(T &, T) && has_default<T>()) {
+  if constexpr (CTC_IS_TRIVIALLY_DESTRUCTIBLE(T) && __is_assignable(T &, T) &&
+                has_default<T>()) {
     return spare::value;
   } else if constexpr (__is_trivially_copyable(T) && __is_constructible(T, T)) {
     return __is_assignable(T &, T) && has_constant_zero<T> ? spare::zero
@@ -980,10 +995,13 @@ inline constexpr bool filled_while_compiling<
          spare_of<T> == spare::nothing && has_default<T>()>> = true;
 #endif
 
+/// How many places there are for so many elements. An array has at least one.
+template <size_t N> inline constexpr size_t places_for = N == 0 ? 1 : N;
+
 /// Memory for elements. All members are public, because only then a container
 /// can be a template argument.
 template <class T, size_t N, spare = spare_of<T>> struct places {
-  T items[N + (N == 0)]{};
+  T items[places_for<N>]{};
 #if defined(__GNUC__) && !defined(__clang__) && __GNUC__ == 10
   // GCC 10 tells a place that was never used from one that is empty again.
   static constexpr places make() noexcept {
@@ -999,14 +1017,14 @@ template <class T, size_t N, spare = spare_of<T>> struct places {
 };
 
 template <class T, size_t N> struct places<T, N, spare::zero> {
-  T items[N + (N == 0)];
+  T items[places_for<N>];
   static constexpr places make() noexcept { return zeroed<places>(); }
 };
 
 template <class T, size_t N> struct places<T, N, spare::bytes> {
   union {
     char none;
-    T items[N + (N == 0)];
+    T items[places_for<N>];
   };
   constexpr places() noexcept : none() {}
   static constexpr places make() noexcept { return places(); }
@@ -1016,9 +1034,9 @@ struct fill_all {};
 template <class T, size_t N> struct places<T, N, spare::nothing> {
   union {
     char none;
-    T items[N + (N == 0)];
+    T items[places_for<N>];
   };
-  static constexpr bool fills = filled_while_compiling<T, N + (N == 0)>;
+  static constexpr bool fills = filled_while_compiling<T, places_for<N>>;
   constexpr places() noexcept : none() {}
   constexpr explicit places(fill_all /*of them*/) : items{} {}
   places(const places &) = delete;
@@ -1058,8 +1076,10 @@ constexpr T make(Arguments &&...arguments) {
 }
 template <class T, class First, class... Rest>
 constexpr T make_parts(First &&first, Rest &&...rest) {
-  return {make<decltype(T::first)>(static_cast<First &&>(first)),
-          make<decltype(T::second)>(static_cast<Rest &&>(rest)...)};
+  return {
+      make<decltype(T::first)>(static_cast<First &&>(first)),
+      make<decltype(T::second)>(static_cast<Rest &&>(rest)...),
+  };
 }
 
 // The functions below take the array of a container and numbers of places in
@@ -1158,8 +1178,8 @@ constexpr void copy_to(T (&all)[M], size_t to, It from, size_t many) {
   constexpr bool is_near = is_same<It, T *> || is_same<It, const T *>;
   if constexpr (is_near && __is_trivially_copyable(T)) {
     if (CTC_CAN_MOVE_MEMORY()) {
-      return CTC_MOVE_MEMORY(static_cast<void *>(all + to), from,
-                             many * sizeof(T));
+      CTC_MOVE_MEMORY(static_cast<void *>(all + to), from, many * sizeof(T));
+      return;
     }
   }
   if constexpr (is_near && always_filled<T>) {
@@ -1249,8 +1269,9 @@ template <class T, size_t M>
 constexpr void slide(T (&all)[M], size_t to, size_t from, size_t many) {
   if constexpr (__is_trivially_copyable(T)) {
     if (CTC_CAN_MOVE_MEMORY()) {
-      return CTC_MOVE_MEMORY(static_cast<void *>(all + to), all + from,
-                             many * sizeof(T));
+      CTC_MOVE_MEMORY(static_cast<void *>(all + to), all + from,
+                      many * sizeof(T));
+      return;
     }
   }
   if (to < from) {
@@ -1604,10 +1625,10 @@ constexpr size_t erase(detail::sequence<Kind, Self, T, It, ConstIt> &from,
 namespace ctc::detail {
 
 /// How the places of a row follow each other.
-enum class shape {
+enum class shape : unsigned char {
   line, // from the first one on
   text, // the same, with a terminator behind the last element
-  ring  // from any one on, and after the last one comes the first
+  ring, // from any one on, and after the last one comes the first
 };
 
 template <bool Moves> struct first_place {
@@ -1681,7 +1702,7 @@ struct row : row_base<Kind, Self, T, N, Shape>,
              first_place<Shape == shape::ring> {
   static constexpr bool is_ring = Shape == shape::ring;
   static constexpr bool at_once = spare_of<T> != spare::nothing;
-  static constexpr size_t room = N + (Shape != shape::line);
+  static constexpr size_t room = Shape == shape::line ? N : N + 1;
   using base = row_base<Kind, Self, T, N, Shape>;
   using iterator = typename base::iterator;
   using const_iterator = typename base::const_iterator;
@@ -1818,7 +1839,7 @@ struct row : row_base<Kind, Self, T, N, Shape>,
   constexpr iterator insert(const_iterator where, It from, It upto) {
     const size_t at = number_of_(where);
     if constexpr (at_once && can_jump<It>) {
-      const size_t many = static_cast<size_t>(upto - from);
+      const auto many = static_cast<size_t>(upto - from);
       open_(at, many);
       fill_(at, from, many);
       return iterator_at_(at);
@@ -1830,12 +1851,14 @@ struct row : row_base<Kind, Self, T, N, Shape>,
   }
   template <class Range>
   constexpr iterator insert_range(const_iterator where, Range &&range) {
-    const size_t at = number_of_(where), before = size_;
+    const size_t at = number_of_(where);
+    const size_t before = size_;
     this->append_range_(static_cast<Range &&>(range));
     return settle_(at, before);
   }
   constexpr iterator erase(const_iterator from, const_iterator upto) {
-    const size_t at = number_of_(from), many = static_cast<size_t>(upto - from);
+    const size_t at = number_of_(from);
+    const auto many = static_cast<size_t>(upto - from);
     CTC_REQUIRE(many <= size_ - at,
                 "ctc: these are no elements of the container");
     if constexpr (is_ring) {
@@ -1873,10 +1896,10 @@ struct row : row_base<Kind, Self, T, N, Shape>,
       size_t left = size_;
       bool same = size_ == other.size_;
       while (same && left > 0) {
-        const size_t a = place_(size_ - left), b = other.place_(size_ - left);
-        const size_t further =
-            room - a < Other::room - b ? room - a : Other::room - b;
-        const size_t piece = left < further ? left : further;
+        const size_t a = place_(size_ - left);
+        const size_t b = other.place_(size_ - left);
+        const size_t piece =
+            smaller_of(left, smaller_of(room - a, Other::room - b));
         same = same_bytes(places_.items + a, other.places_.items + b, piece);
         left -= piece;
       }
@@ -1971,8 +1994,8 @@ struct row : row_base<Kind, Self, T, N, Shape>,
     end_at_(size_ + many);
   }
   constexpr void fill_with_(size_t at, size_t many, const T &value) {
-    const size_t place = place_(at),
-                 here = is_ring && many > room - place ? room - place : many;
+    const size_t place = place_(at);
+    const size_t here = is_ring ? smaller_of(many, room - place) : many;
     fill(places_.items, place, here, value);
     if constexpr (is_ring) {
       fill(places_.items, 0, many - here, value);
@@ -2009,11 +2032,11 @@ struct row : row_base<Kind, Self, T, N, Shape>,
     const bool down = to < from;
     while (many > 0) {
       const size_t last = down ? 0 : many - 1;
-      const size_t target = place_(to + last), source = place_(from + last);
-      const size_t further = target < source ? source : target,
-                   nearer = target < source ? target : source;
-      const size_t in_reach = down ? room - further : nearer + 1,
-                   piece = many < in_reach ? many : in_reach;
+      const size_t target = place_(to + last);
+      const size_t source = place_(from + last);
+      const size_t in_reach = down ? room - larger_of(target, source)
+                                   : smaller_of(target, source) + 1;
+      const size_t piece = smaller_of(many, in_reach);
       slide(places_.items, down ? target : target + 1 - piece,
             down ? source : source + 1 - piece, piece);
       many -= piece;
@@ -2203,8 +2226,8 @@ constexpr size_t sort_chain(Number (&next)[M], size_t &rest, size_t count,
     next[only] = 0;
     return only;
   }
-  const size_t a = sort_chain(next, rest, count / 2, less),
-               b = sort_chain(next, rest, count - count / 2, less);
+  const size_t a = sort_chain(next, rest, count / 2, less);
+  const size_t b = sort_chain(next, rest, count - (count / 2), less);
   return merge_chains(next, a, b, less);
 }
 
@@ -2379,7 +2402,8 @@ struct linked : linked_base<Kind, Self, T, N, Way> {
   constexpr size_t remove(const T &value) {
     const size_t size = size_;
     // The value may be in the list itself, and then it goes last.
-    size_t kept = 0, before_kept = 0;
+    size_t kept = 0;
+    size_t before_kept = 0;
     for (size_t before = start_, at = next_[start_]; at != 0;
          at = next_[before]) {
       if (!(item_(at) == value)) {
@@ -2706,8 +2730,11 @@ struct forward_list
   template <class... Arguments>
   constexpr iterator emplace_after(const_iterator where,
                                    Arguments &&...arguments) {
-    return {this, this->link_(where.place, this->next_[where.place],
-                              static_cast<Arguments &&>(arguments)...)};
+    return {
+        this,
+        this->link_(where.place, this->next_[where.place],
+                    static_cast<Arguments &&>(arguments)...),
+    };
   }
   /// Puts elements behind another one, and gives the last new one.
   constexpr iterator insert_after(const_iterator where, const T &value) {
@@ -2882,7 +2909,7 @@ using hash_number = unsigned long long;
 /// Spreads what is different in two numbers over all of their bits.
 constexpr hash_number mixed(hash_number a, hash_number b) noexcept {
   a = (a ^ b) * 0x9E3779B97F4A7C15ULL;
-  return a ^ (a >> 32);
+  return a ^ (a >> 32U);
 }
 
 template <class CharT>
@@ -2910,7 +2937,7 @@ constexpr hash_number hash_of_letters(const CharT *text,
     }
     hash_number rest = 0;
     for (; count > 0; --count) {
-      rest = rest << 8 | letter_number(text[count - 1]);
+      rest = rest << 8U | letter_number(text[count - 1]);
     }
     return mixed(hash, rest);
   } else {
@@ -3014,8 +3041,11 @@ struct list : detail::list_with_ends<list<T, N>, T, N> {
 
   template <class... Arguments>
   constexpr iterator emplace(const_iterator where, Arguments &&...arguments) {
-    return {this, this->link_(this->prev_[where.place], where.place,
-                              static_cast<Arguments &&>(arguments)...)};
+    return {
+        this,
+        this->link_(this->prev_[where.place], where.place,
+                    static_cast<Arguments &&>(arguments)...),
+    };
   }
   using base::insert;
   /// Puts elements in front of another one, and gives the first new one.
@@ -3154,8 +3184,13 @@ CTC_EXPORT template <class First, class Second> struct pair {
     return {static_cast<A>(first), static_cast<B>(second)};
   }
 
-  constexpr void swap(pair &other) { detail::exchange(*this, other); }
-  friend constexpr void swap(pair &a, pair &b) { a.swap(b); }
+  constexpr void
+  swap(pair &other) noexcept(noexcept(detail::exchange(*this, other))) {
+    detail::exchange(*this, other);
+  }
+  friend constexpr void swap(pair &a, pair &b) noexcept(noexcept(a.swap(b))) {
+    a.swap(b);
+  }
 };
 
 template <class First, class Second> pair(First, Second) -> pair<First, Second>;
@@ -3466,7 +3501,8 @@ struct keyed : Base {
       }
       return {
           this->me().make_at_(found, static_cast<Arguments &&>(arguments)...),
-          true};
+          true,
+      };
     }
   }
   template <class... Arguments>
@@ -3686,9 +3722,9 @@ struct sorted
     size_t at = 0;
     for (size_t rest = elements_.size_; rest > 0; rest /= 2) {
       if (CTC_GUESSED(
-              Behind ? !compare(wanted, this->key_of_(all[at + rest / 2]))
-                     : compare(this->key_of_(all[at + rest / 2]), wanted))) {
-        at += rest / 2 + 1;
+              Behind ? !compare(wanted, this->key_of_(all[at + (rest / 2)]))
+                     : compare(this->key_of_(all[at + (rest / 2)]), wanted))) {
+        at += (rest / 2) + 1;
         --rest; // the one in the middle
       }
     }
@@ -3698,8 +3734,10 @@ struct sorted
   constexpr spot spot_(const K &key) const {
     const size_t at = bound_<Behind>(key);
     asked<K> wanted(key);
-    return {at,
-            !Behind && at < elements_.size_ && !this->get_()(wanted, key_(at))};
+    return {
+        at,
+        !Behind && at < elements_.size_ && !this->get_()(wanted, key_(at)),
+    };
   }
   /// The spot in front of a hint, or the nearest one that the order allows.
   constexpr spot spot_near_(const_iterator hint, const Key &key) const {
@@ -4007,7 +4045,7 @@ private:
   /// child is larger.
   constexpr void sink(size_t at, size_t size, T one) {
     const auto &compare = this->get_();
-    for (size_t child = 2 * at + 1; child < size; child = 2 * at + 1) {
+    for (size_t child = (2 * at) + 1; child < size; child = (2 * at) + 1) {
       if (child + 1 < size && compare(this->c[child], this->c[child + 1])) {
         ++child;
       }
@@ -4090,7 +4128,7 @@ namespace ctc {
 
 namespace detail {
 struct stack_kind;
-}
+} // namespace detail
 
 /// std::stack with room for N elements inside itself.
 CTC_EXPORT template <class T, size_t N, class Container = vector<T, N>>
@@ -4188,8 +4226,10 @@ template <class Self, class CharT, class Base> struct questions : Base {
   constexpr view_type substr(size_t from = 0, size_t count = npos) const {
     const size_t size = this->me().size();
     CTC_REQUIRE(from <= size, "ctc: the text ends in front of this position");
-    return {this->me().data() + from,
-            count < size - from ? count : size - from};
+    return {
+        this->me().data() + from,
+        count < size - from ? count : size - from,
+    };
   }
   constexpr view_type subview(size_t from = 0, size_t count = npos) const {
     return substr(from, count);
@@ -4380,8 +4420,8 @@ using both_letters =
 
 CTC_EXPORT template <class A, class B, class CharT = both_letters<A, B>>
 constexpr bool operator==(const A &a, const B &b) {
-  const basic_string_view<CharT> left = view_of<CharT>(a),
-                                 right = view_of<CharT>(b);
+  const basic_string_view<CharT> left = view_of<CharT>(a);
+  const basic_string_view<CharT> right = view_of<CharT>(b);
   return left.size() == right.size() &&
          same_bytes(left.data(), right.data(), left.size());
 }
@@ -4489,7 +4529,7 @@ CTC_EXPORT using string_view = basic_string_view<char>;
 CTC_EXPORT using wstring_view = basic_string_view<wchar_t>;
 CTC_EXPORT using u16string_view = basic_string_view<char16_t>;
 CTC_EXPORT using u32string_view = basic_string_view<char32_t>;
-#if defined(__cpp_char8_t)
+#ifdef __cpp_char8_t
 CTC_EXPORT using u8string_view = basic_string_view<char8_t>;
 #endif
 
@@ -4582,14 +4622,15 @@ constexpr Number read_number(basic_string_view<CharT> text, size_t *read,
   CTC_REQUIRE(!text.empty() && digit_of(text.front()) < base,
               "ctc: there is no number at the start of this text");
   const unsigned long long most =
-      (~0ULL >> (64 - 8 * sizeof(Number) + has_sign)) + (has_sign && negative);
+      (~0ULL >> (64 - (8 * sizeof(Number)) + (has_sign ? 1 : 0))) +
+      (has_sign && negative ? 1 : 0);
   unsigned long long value = 0;
   for (; !text.empty() && digit_of(text.front()) < base;
        text.remove_prefix(1)) {
     const auto digit = static_cast<unsigned long long>(digit_of(text.front()));
     CTC_REQUIRE(value <= (most - digit) / static_cast<unsigned long long>(base),
                 "ctc: this number is too large for its type");
-    value = value * static_cast<unsigned long long>(base) + digit;
+    value = (value * static_cast<unsigned long long>(base)) + digit;
   }
   if (read != nullptr) {
     *read = size - text.size();
@@ -4652,12 +4693,17 @@ struct basic_string : detail::string_base<basic_string<CharT, N>, CharT, N> {
 
   template <class Text, class = detail::texts::only_texts<CharT, Text>>
   constexpr basic_string &operator=(const Text &text) {
-    return assign(text);
+    assign(text);
+    return *this;
   }
   constexpr basic_string &operator=(std::initializer_list<CharT> list) {
-    return assign(list);
+    assign(list);
+    return *this;
   }
-  constexpr basic_string &operator=(CharT unit) { return assign(1, unit); }
+  constexpr basic_string &operator=(CharT unit) {
+    assign(1, unit);
+    return *this;
+  }
 
   /// The text with a zero behind it, for functions of C.
   constexpr const CharT *c_str() const noexcept { return this->data(); }
@@ -4778,8 +4824,8 @@ struct basic_string : detail::string_base<basic_string<CharT, N>, CharT, N> {
   template <class Operation>
   constexpr void resize_and_overwrite(size_t count, Operation operation) {
     this->resize(count);
-    this->cut_(static_cast<size_t>(static_cast<Operation &&>(operation)(
-        this->data(), static_cast<size_t>(count))));
+    this->cut_(static_cast<size_t>(
+        static_cast<Operation &&>(operation)(this->data(), count)));
   }
 
 private:
@@ -4807,7 +4853,8 @@ private:
            (by.end() > here && by.begin() < here + this->size_);
   }
   constexpr basic_string &change_to(size_t at, size_t count, view_type by) {
-    const size_t before = this->size_, size = before - count + by.size();
+    const size_t before = this->size_;
+    const size_t size = before - count + by.size();
     CTC_REQUIRE(by.size() <= N - (before - count),
                 "ctc: more letters than the capacity");
     if (by.size() != count) {
@@ -4828,7 +4875,7 @@ CTC_EXPORT template <size_t N> using string = basic_string<char, N>;
 CTC_EXPORT template <size_t N> using wstring = basic_string<wchar_t, N>;
 CTC_EXPORT template <size_t N> using u16string = basic_string<char16_t, N>;
 CTC_EXPORT template <size_t N> using u32string = basic_string<char32_t, N>;
-#if defined(__cpp_char8_t)
+#ifdef __cpp_char8_t
 CTC_EXPORT template <size_t N> using u8string = basic_string<char8_t, N>;
 #endif
 
@@ -4871,7 +4918,7 @@ constexpr string<Digits> to_string(Number value) {
   char digits[Digits]{};
   size_t first = Digits;
   do {
-    digits[--first] = static_cast<char>('0' + rest % 10);
+    digits[--first] = static_cast<char>('0' + (rest % 10));
     rest /= 10;
   } while (rest > 0);
   if (negative) {
@@ -4992,19 +5039,23 @@ auto getline(Stream &in, basic_string<CharT, N> &text)
 
 namespace ctc::detail {
 
-constexpr int digits_of(size_t number) noexcept {
-  return number == 0 ? 0 : 1 + digits_of(number / 2);
+constexpr unsigned digits_of(size_t number) noexcept {
+  unsigned digits = 0;
+  for (; number != 0; number /= 2) {
+    ++digits;
+  }
+  return digits;
 }
 
 /// Which elements have a hash: head_ is the last one that came, and behind_ is
 /// the one before it.
 template <size_t N, bool Hashes> struct buckets {
-  static constexpr int digits = digits_of(N - 1);
-  static constexpr size_t count = size_t(1) << digits;
+  static constexpr unsigned digits = digits_of(N - 1);
+  static constexpr size_t count = static_cast<size_t>(1) << digits;
   number_upto<N> head_[count]{};
   number_upto<N> behind_[N + 1]{};
   static constexpr size_t of_(size_t hash) noexcept {
-    return static_cast<size_t>(hash * 0x9E3779B97F4A7C15ULL >> (64 - digits));
+    return static_cast<size_t>(hash * 0x9E3779B97F4A7C15ULL >> (64U - digits));
   }
   /// The elements behind one that is gone have moved. Buckets that are empty
   /// now are left out, because GCC up to 14 tells a number that became 0 from
@@ -5177,15 +5228,19 @@ struct hashed : with_keys<hashed_base<Kind, Self, Key, T, Elements>, Self, Key,
   template <class K = Key>
   constexpr pair<iterator, iterator> equal_range(const K &key) {
     const size_t last = spot_(key).at;
-    return {iterator_at_(first_like_(last)),
-            iterator_at_(last == 0 ? 0 : elements_.next_[last])};
+    return {
+        iterator_at_(first_like_(last)),
+        iterator_at_(last == 0 ? 0 : elements_.next_[last]),
+    };
   }
   template <class K = Key>
   constexpr pair<const_iterator, const_iterator>
   equal_range(const K &key) const {
     const size_t last = spot_(key).at;
-    return {const_iterator(&elements_, first_like_(last)),
-            const_iterator(&elements_, last == 0 ? 0 : elements_.next_[last])};
+    return {
+        const_iterator(&elements_, first_like_(last)),
+        const_iterator(&elements_, last == 0 ? 0 : elements_.next_[last]),
+    };
   }
 
   using core::erase;
@@ -5346,7 +5401,8 @@ struct hashed : with_keys<hashed_base<Kind, Self, Key, T, Elements>, Self, Key,
   }
   template <class... Arguments>
   constexpr iterator make_at_(const spot &where, Arguments &&...arguments) {
-    size_t before = elements_.prev_[0], next = 0;
+    size_t before = elements_.prev_[0];
+    size_t next = 0;
     if (Several && where.taken) {
       before = where.at;
       next = elements_.next_[before];
@@ -5432,8 +5488,9 @@ struct unordered_map
   /// A copy with another capacity.
   template <size_t M>
   constexpr unordered_map<Key, Value, M, Hash, KeyEqual> with_capacity() const {
-    return {this->begin(), this->end(), 0, this->hash_function(),
-            this->key_eq()};
+    return {
+        this->begin(), this->end(), 0, this->hash_function(), this->key_eq(),
+    };
   }
 };
 
@@ -5456,8 +5513,9 @@ struct unordered_multimap
   template <size_t M>
   constexpr unordered_multimap<Key, Value, M, Hash, KeyEqual>
   with_capacity() const {
-    return {this->begin(), this->end(), 0, this->hash_function(),
-            this->key_eq()};
+    return {
+        this->begin(), this->end(), 0, this->hash_function(), this->key_eq(),
+    };
   }
 };
 
@@ -5492,8 +5550,9 @@ struct unordered_set
   /// A copy with another capacity.
   template <size_t M>
   constexpr unordered_set<Key, M, Hash, KeyEqual> with_capacity() const {
-    return {this->begin(), this->end(), 0, this->hash_function(),
-            this->key_eq()};
+    return {
+        this->begin(), this->end(), 0, this->hash_function(), this->key_eq(),
+    };
   }
 };
 
@@ -5514,8 +5573,9 @@ struct unordered_multiset
   /// A copy with another capacity.
   template <size_t M>
   constexpr unordered_multiset<Key, M, Hash, KeyEqual> with_capacity() const {
-    return {this->begin(), this->end(), 0, this->hash_function(),
-            this->key_eq()};
+    return {
+        this->begin(), this->end(), 0, this->hash_function(), this->key_eq(),
+    };
   }
 };
 

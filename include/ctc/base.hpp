@@ -3,7 +3,7 @@
 #ifndef CTC_BASE_HPP
 #define CTC_BASE_HPP
 
-#if defined(_MSVC_LANG)
+#ifdef _MSVC_LANG
 #define CTC_STANDARD _MSVC_LANG
 #else
 #define CTC_STANDARD __cplusplus
@@ -58,12 +58,12 @@ extern "C" __declspec(noreturn) void __fastfail(unsigned int);
 
 // Clang moves memory in one step while compiling. GCC can only do it at run
 // time, and MSVC has no such builtin.
-#if defined(__clang__)
+#ifdef __clang__
 #define CTC_CAN_MOVE_MEMORY() true
 #elif defined(__GNUC__)
 #define CTC_CAN_MOVE_MEMORY() !__builtin_is_constant_evaluated()
 #endif
-#if defined(CTC_CAN_MOVE_MEMORY)
+#ifdef CTC_CAN_MOVE_MEMORY
 #define CTC_MOVE_MEMORY(to, from, bytes)                                       \
   static_cast<void>(__builtin_memmove(to, from, bytes))
 #else
@@ -84,7 +84,7 @@ extern "C" __declspec(noreturn) void __fastfail(unsigned int);
 /// A condition that the processor shall guess, so that it goes on without
 /// waiting for the answer. Clang makes a branch of it if it is told so. GCC
 /// does what is faster by itself, and is slower if it is told.
-#if defined(__clang__)
+#ifdef __clang__
 #define CTC_GUESSED(...) __builtin_expect((__VA_ARGS__), false)
 #else
 #define CTC_GUESSED(...) (__VA_ARGS__)
@@ -188,10 +188,20 @@ template <class T> constexpr bool accepts(const T & /*value*/) noexcept {
   return true;
 }
 
-template <class T> constexpr void exchange(T &a, T &b) {
+template <class T>
+constexpr void exchange(T &a,
+                        T &b) noexcept(noexcept(T(static_cast<T &&>(a))) &&
+                                       noexcept(a = static_cast<T &&>(b))) {
   T kept = static_cast<T &&>(a);
   a = static_cast<T &&>(b);
   b = static_cast<T &&>(kept);
+}
+
+constexpr size_t smaller_of(size_t a, size_t b) noexcept {
+  return b < a ? b : a;
+}
+constexpr size_t larger_of(size_t a, size_t b) noexcept {
+  return a < b ? b : a;
 }
 
 /// A type that can be read and moved on, which numbers can't.

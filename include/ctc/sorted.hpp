@@ -145,9 +145,9 @@ struct sorted
     size_t at = 0;
     for (size_t rest = elements_.size_; rest > 0; rest /= 2) {
       if (CTC_GUESSED(
-              Behind ? !compare(wanted, this->key_of_(all[at + rest / 2]))
-                     : compare(this->key_of_(all[at + rest / 2]), wanted))) {
-        at += rest / 2 + 1;
+              Behind ? !compare(wanted, this->key_of_(all[at + (rest / 2)]))
+                     : compare(this->key_of_(all[at + (rest / 2)]), wanted))) {
+        at += (rest / 2) + 1;
         --rest; // the one in the middle
       }
     }
@@ -157,8 +157,10 @@ struct sorted
   constexpr spot spot_(const K &key) const {
     const size_t at = bound_<Behind>(key);
     asked<K> wanted(key);
-    return {at,
-            !Behind && at < elements_.size_ && !this->get_()(wanted, key_(at))};
+    return {
+        at,
+        !Behind && at < elements_.size_ && !this->get_()(wanted, key_(at)),
+    };
   }
   /// The spot in front of a hint, or the nearest one that the order allows.
   constexpr spot spot_near_(const_iterator hint, const Key &key) const {

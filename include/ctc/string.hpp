@@ -89,14 +89,15 @@ constexpr Number read_number(basic_string_view<CharT> text, size_t *read,
   CTC_REQUIRE(!text.empty() && digit_of(text.front()) < base,
               "ctc: there is no number at the start of this text");
   const unsigned long long most =
-      (~0ULL >> (64 - 8 * sizeof(Number) + has_sign)) + (has_sign && negative);
+      (~0ULL >> (64 - (8 * sizeof(Number)) + (has_sign ? 1 : 0))) +
+      (has_sign && negative ? 1 : 0);
   unsigned long long value = 0;
   for (; !text.empty() && digit_of(text.front()) < base;
        text.remove_prefix(1)) {
     const auto digit = static_cast<unsigned long long>(digit_of(text.front()));
     CTC_REQUIRE(value <= (most - digit) / static_cast<unsigned long long>(base),
                 "ctc: this number is too large for its type");
-    value = value * static_cast<unsigned long long>(base) + digit;
+    value = (value * static_cast<unsigned long long>(base)) + digit;
   }
   if (read != nullptr) {
     *read = size - text.size();
@@ -159,12 +160,17 @@ struct basic_string : detail::string_base<basic_string<CharT, N>, CharT, N> {
 
   template <class Text, class = detail::texts::only_texts<CharT, Text>>
   constexpr basic_string &operator=(const Text &text) {
-    return assign(text);
+    assign(text);
+    return *this;
   }
   constexpr basic_string &operator=(std::initializer_list<CharT> list) {
-    return assign(list);
+    assign(list);
+    return *this;
   }
-  constexpr basic_string &operator=(CharT unit) { return assign(1, unit); }
+  constexpr basic_string &operator=(CharT unit) {
+    assign(1, unit);
+    return *this;
+  }
 
   /// The text with a zero behind it, for functions of C.
   constexpr const CharT *c_str() const noexcept { return this->data(); }
@@ -285,8 +291,8 @@ struct basic_string : detail::string_base<basic_string<CharT, N>, CharT, N> {
   template <class Operation>
   constexpr void resize_and_overwrite(size_t count, Operation operation) {
     this->resize(count);
-    this->cut_(static_cast<size_t>(static_cast<Operation &&>(operation)(
-        this->data(), static_cast<size_t>(count))));
+    this->cut_(static_cast<size_t>(
+        static_cast<Operation &&>(operation)(this->data(), count)));
   }
 
 private:
@@ -314,7 +320,8 @@ private:
            (by.end() > here && by.begin() < here + this->size_);
   }
   constexpr basic_string &change_to(size_t at, size_t count, view_type by) {
-    const size_t before = this->size_, size = before - count + by.size();
+    const size_t before = this->size_;
+    const size_t size = before - count + by.size();
     CTC_REQUIRE(by.size() <= N - (before - count),
                 "ctc: more letters than the capacity");
     if (by.size() != count) {
@@ -335,7 +342,7 @@ CTC_EXPORT template <size_t N> using string = basic_string<char, N>;
 CTC_EXPORT template <size_t N> using wstring = basic_string<wchar_t, N>;
 CTC_EXPORT template <size_t N> using u16string = basic_string<char16_t, N>;
 CTC_EXPORT template <size_t N> using u32string = basic_string<char32_t, N>;
-#if defined(__cpp_char8_t)
+#ifdef __cpp_char8_t
 CTC_EXPORT template <size_t N> using u8string = basic_string<char8_t, N>;
 #endif
 
@@ -378,7 +385,7 @@ constexpr string<Digits> to_string(Number value) {
   char digits[Digits]{};
   size_t first = Digits;
   do {
-    digits[--first] = static_cast<char>('0' + rest % 10);
+    digits[--first] = static_cast<char>('0' + (rest % 10));
     rest /= 10;
   } while (rest > 0);
   if (negative) {

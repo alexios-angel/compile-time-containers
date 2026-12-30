@@ -8,7 +8,7 @@ namespace ctc {
 
 namespace detail {
 struct stack_kind;
-}
+} // namespace detail
 
 /// std::stack with room for N elements inside itself.
 CTC_EXPORT template <class T, size_t N, class Container = vector<T, N>>

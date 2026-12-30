@@ -138,7 +138,8 @@ struct linked : linked_base<Kind, Self, T, N, Way> {
   constexpr size_t remove(const T &value) {
     const size_t size = size_;
     // The value may be in the list itself, and then it goes last.
-    size_t kept = 0, before_kept = 0;
+    size_t kept = 0;
+    size_t before_kept = 0;
     for (size_t before = start_, at = next_[start_]; at != 0;
          at = next_[before]) {
       if (!(item_(at) == value)) {
