@@ -1,75 +1,224 @@
-#ifndef CTC__CFUNCTION__HPP
-#define CTC__CFUNCTION__HPP
+#ifndef CTC_CFUNCTION_HPP
+#define CTC_CFUNCTION_HPP
 
-#include "utility.hpp"
-
-#ifndef CTC_IN_A_MODULE
-#include <type_traits>
-#include <utility>
-#endif
-
-// A constexpr type-erased callable - std::function is not usable in
-// constant evaluation, this is. The callable sits behind a
-// constexpr-virtual interface; copying deep-copies it through a clone
-// hook (a function value is a value). Ownership is a hand-rolled
-// constexpr new/delete: std::unique_ptr is only constexpr from C++23,
-// and ctc's floor is C++20.
-//
-// (Moved here from compile-time-javascript, where it type-erases the
-// interpreter's native functions; compile-time-browser's layout hooks
-// ride it too.)
+#include "base.hpp"
 
 namespace ctc {
 
-CTC_EXPORT template <class> class cfunction;
+CTC_EXPORT template <class Signature> class cfunction;
 
-CTC_EXPORT template <class R, class... Args> class cfunction<R(Args...)> {
+namespace detail {
+
+template <class R, class... Arguments> struct callable {
+  callable() = default;
+  callable(const callable &) = delete;
+  callable &operator=(const callable &) = delete;
+  CTC_CONSTEXPR_20 virtual ~callable() = default;
+  CTC_CONSTEXPR_20 virtual R call(Arguments &&...arguments) = 0;
+  CTC_CONSTEXPR_20 virtual void
+  copy_to(cfunction<R(Arguments...)> &other) const = 0;
+  CTC_CONSTEXPR_20 virtual void
+  move_to(cfunction<R(Arguments...)> &other) noexcept = 0;
+};
+
+/// What a call gives, if a function can be called with these arguments and
+/// gives something that becomes an R.
+template <class R, class F, class... Arguments>
+auto called_with(int)
+    -> decltype(accepts<R>(some<F &>()(some<Arguments>()...)));
+template <class R, class F, class... Arguments> void called_with(long);
+template <class R> struct result_of {
+  template <class F, class... Arguments>
+  static constexpr bool fits =
+      is_same<decltype(called_with<R, F, Arguments...>(0)), bool>;
+};
+template <class F, class... Arguments>
+auto called(int)
+    -> decltype(static_cast<void>(some<F &>()(some<Arguments>()...)), true);
+template <class F, class... Arguments> void called(long);
+template <> struct result_of<void> {
+  template <class F, class... Arguments>
+  static constexpr bool fits =
+      is_same<decltype(called<F, Arguments...>(0)), bool>;
+};
+
+template <class Member> struct signature_of;
+template <class C, class R, class... Arguments>
+struct signature_of<R (C::*)(Arguments...)> {
+  using type = R(Arguments...);
+};
+template <class C, class R, class... Arguments>
+struct signature_of<R (C::*)(Arguments...) const> {
+  using type = R(Arguments...);
+};
+template <class C, class R, class... Arguments>
+struct signature_of<R (C::*)(Arguments...) noexcept> {
+  using type = R(Arguments...);
+};
+template <class C, class R, class... Arguments>
+struct signature_of<R (C::*)(Arguments...) const noexcept> {
+  using type = R(Arguments...);
+};
+
+} // namespace detail
+
+/// std::function that also works while compiling, since C++20. There it takes
+/// memory from the compiler, and at run time only if the function doesn't fit
+/// into the room of four pointers.
+CTC_EXPORT template <class R, class... Arguments>
+class cfunction<R(Arguments...)> {
+  using callable = detail::callable<R, Arguments...>;
+  template <class F>
+  using only_functions =
+      detail::when<!detail::is_same<detail::bare<F>, cfunction> &&
+                   detail::result_of<R>::template fits<F, Arguments...>>;
+
 public:
-	constexpr cfunction() noexcept = default; // empty
-	template <class F>
-	    requires(!std::is_same_v<std::decay_t<F>, cfunction>)
-	constexpr cfunction(F f) : ptr_{new impl<F>{std::move(f)}} { }
+  using result_type = R;
 
-	constexpr cfunction(const cfunction & o) : ptr_{o.ptr_ ? o.ptr_->clone() : nullptr} { }
-	constexpr cfunction(cfunction && o) noexcept : ptr_{o.ptr_} { o.ptr_ = nullptr; }
-	constexpr cfunction & operator=(const cfunction & o) {
-		if (this != &o) {
-			delete ptr_;
-			ptr_ = o.ptr_ ? o.ptr_->clone() : nullptr;
-		}
-		return *this;
-	}
-	constexpr cfunction & operator=(cfunction && o) noexcept {
-		if (this != &o) {
-			delete ptr_;
-			ptr_ = o.ptr_;
-			o.ptr_ = nullptr;
-		}
-		return *this;
-	}
-	constexpr ~cfunction() { delete ptr_; }
+  constexpr cfunction() noexcept : none_() {}
+  constexpr cfunction(decltype(nullptr)) noexcept : none_() {}
+  template <class F, class = only_functions<F>>
+  CTC_CONSTEXPR_20 cfunction(F function) : none_() {
+    if constexpr (detail::is_pointer<F>) {
+      if (function == nullptr) {
+        return;
+      }
+    }
+    hold(static_cast<F &&>(function));
+  }
+  CTC_CONSTEXPR_20 cfunction(const cfunction &other) : none_() {
+    if (other.function_ != nullptr) {
+      other.function_->copy_to(*this);
+    }
+  }
+  CTC_CONSTEXPR_20 cfunction(cfunction &&other) noexcept : none_() {
+    take(other);
+  }
+  CTC_CONSTEXPR_20 cfunction &operator=(const cfunction &other) {
+    if (this != &other) {
+      *this = cfunction(other);
+    }
+    return *this;
+  }
+  CTC_CONSTEXPR_20 cfunction &operator=(cfunction &&other) noexcept {
+    if (this != &other) {
+      let_go();
+      take(other);
+    }
+    return *this;
+  }
+  CTC_CONSTEXPR_20 ~cfunction() { let_go(); }
 
-	constexpr explicit operator bool() const noexcept { return ptr_ != nullptr; }
-	constexpr R operator()(Args... args) const { return ptr_->call(static_cast<Args>(args)...); }
+  CTC_CONSTEXPR_20 void swap(cfunction &other) noexcept {
+    detail::exchange(*this, other);
+  }
+  friend CTC_CONSTEXPR_20 void swap(cfunction &a, cfunction &b) noexcept {
+    a.swap(b);
+  }
+  constexpr explicit operator bool() const noexcept {
+    return function_ != nullptr;
+  }
+  CTC_CONSTEXPR_20 R operator()(Arguments... arguments) const {
+    CTC_REQUIRE(function_ != nullptr, "ctc: there is no function to call");
+    return function_->call(static_cast<Arguments &&>(arguments)...);
+  }
+  friend constexpr bool operator==(const cfunction &a,
+                                   decltype(nullptr)) noexcept {
+    return !a;
+  }
+  friend constexpr bool operator!=(const cfunction &a,
+                                   decltype(nullptr)) noexcept {
+    return static_cast<bool>(a);
+  }
+#if CTC_STANDARD < 202002L
+  friend constexpr bool operator==(decltype(nullptr),
+                                   const cfunction &a) noexcept {
+    return !a;
+  }
+  friend constexpr bool operator!=(decltype(nullptr),
+                                   const cfunction &a) noexcept {
+    return static_cast<bool>(a);
+  }
+#endif
 
 private:
-	struct iface {
-		constexpr virtual R call(Args...) const = 0;
-		constexpr virtual iface * clone() const = 0;
-		constexpr virtual ~iface() = default;
-	};
-	template <class F> struct impl final : iface {
-		constexpr explicit impl(F f) : f_{std::move(f)} { }
-		// explicitly defaulted: gcc defines implicit virtual destructors
-		// lazily, which is too late for a constexpr `delete` through the
-		// base pointer ("used before its definition")
-		constexpr ~impl() override = default;
-		constexpr R call(Args... args) const override { return f_(static_cast<Args>(args)...); }
-		constexpr iface * clone() const override { return new impl{f_}; }
-		F f_;
-	};
-	iface * ptr_ = nullptr;
+  template <class F> struct holder final : callable {
+    F function;
+    CTC_CONSTEXPR_20 explicit holder(F &&from)
+        : function(static_cast<F &&>(from)) {}
+    CTC_CONSTEXPR_20 explicit holder(const F &from) : function(from) {}
+    // GCC defines one that isn't written here too late to delete a holder while
+    // compiling.
+    CTC_CONSTEXPR_20 ~holder() override = default;
+    CTC_CONSTEXPR_20 R call(Arguments &&...arguments) override {
+      if constexpr (detail::is_same<R, void>) {
+        static_cast<void>(function(static_cast<Arguments &&>(arguments)...));
+      } else {
+        return function(static_cast<Arguments &&>(arguments)...);
+      }
+    }
+    CTC_CONSTEXPR_20 void copy_to(cfunction &other) const override {
+      other.hold(F(function));
+    }
+    CTC_CONSTEXPR_20 void move_to(cfunction &other) noexcept override {
+      other.hold(static_cast<F &&>(function));
+    }
+  };
+
+  template <class F> CTC_CONSTEXPR_20 void hold(F &&function) {
+    if constexpr (sizeof(holder<F>) <= sizeof(room_) &&
+                  alignof(holder<F>) <= alignof(void *) &&
+                  noexcept(F(static_cast<F &&>(function)))) {
+      if (!__builtin_is_constant_evaluated()) {
+        function_ =
+            ::new (CTC_AT(room_)) holder<F>(static_cast<F &&>(function));
+        return;
+      }
+    }
+    function_ = new holder<F>(static_cast<F &&>(function));
+  }
+  constexpr bool is_elsewhere() const noexcept {
+    return __builtin_is_constant_evaluated() ||
+           static_cast<const void *>(function_) !=
+               static_cast<const void *>(room_);
+  }
+  CTC_CONSTEXPR_20 void take(cfunction &other) noexcept {
+    if (other.function_ == nullptr) {
+      return;
+    }
+    if (other.is_elsewhere()) {
+      function_ = other.function_;
+      other.function_ = nullptr;
+    } else {
+      other.function_->move_to(*this);
+      other.let_go();
+    }
+  }
+  CTC_CONSTEXPR_20 void let_go() noexcept {
+    if (function_ == nullptr) {
+      return;
+    }
+    if (is_elsewhere()) {
+      delete function_;
+    } else {
+      function_->~callable();
+    }
+    function_ = nullptr;
+  }
+
+  callable *function_ = nullptr;
+  union {
+    char none_;
+    alignas(void *) unsigned char room_[4 * sizeof(void *)];
+  };
 };
+
+template <class R, class... Arguments>
+cfunction(R (*)(Arguments...)) -> cfunction<R(Arguments...)>;
+template <class F>
+cfunction(F)
+    -> cfunction<typename detail::signature_of<decltype(&F::operator())>::type>;
 
 } // namespace ctc
 
