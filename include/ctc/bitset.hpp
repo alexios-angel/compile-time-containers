@@ -24,6 +24,9 @@ constexpr size_t ones_in(bits word) noexcept {
 /// template argument.
 CTC_EXPORT template <size_t N> struct bitset {
   static constexpr size_t words = (N / 64) + (N % 64 != 0 || N == 0 ? 1 : 0);
+  /// The bits that the last word has.
+  static constexpr detail::bits last_ =
+      N == 0 ? 0 : ~0ULL >> (((words * 64) - N) % 64);
   detail::bits words_[words]{};
 
   /// Stands for one bit of a set that can be changed.
@@ -90,14 +93,22 @@ CTC_EXPORT template <size_t N> struct bitset {
     }
     return sum;
   }
-  constexpr bool all() const noexcept { return (~*this).none(); }
+  constexpr bool all() const noexcept {
+    for (size_t i = 0; i + 1 < words; ++i) {
+      if (words_[i] != ~0ULL) {
+        return false;
+      }
+    }
+    return words_[words - 1] == last_;
+  }
   constexpr bool any() const noexcept { return !none(); }
   constexpr bool none() const noexcept {
-    detail::bits any_of_them = 0;
     for (const detail::bits word : words_) {
-      any_of_them |= word;
+      if (word != 0) {
+        return false;
+      }
     }
-    return any_of_them == 0;
+    return true;
   }
   /// Whether a bit is set.
   constexpr bool test(size_t place) const {
@@ -140,17 +151,33 @@ CTC_EXPORT template <size_t N> struct bitset {
     }
     return *this;
   }
+  // What comes from the next word is shifted twice, because a shift by 64 has
+  // no meaning.
   constexpr bitset &operator<<=(size_t by) noexcept {
-    for (size_t i = words; i > 0; --i) {
-      words_[i - 1] = by > i * 64 ? 0 : word_below_((i * 64) - by);
+    const size_t whole = detail::smaller_of(by / 64, words);
+    const size_t part = by % 64;
+    for (size_t i = words; i > whole + 1; --i) {
+      words_[i - 1] = (words_[i - 1 - whole] << part) |
+                      (words_[i - 2 - whole] >> 1U >> (63 - part));
     }
+    if (whole < words) {
+      words_[whole] = words_[0] << part;
+    }
+    detail::fill(words_, 0, whole, 0ULL);
     trim_();
     return *this;
   }
   constexpr bitset &operator>>=(size_t by) noexcept {
-    for (size_t i = 0; i < words; ++i) {
-      words_[i] = by >= N ? 0 : word_below_(((i + 1) * 64) + by);
+    const size_t whole = detail::smaller_of(by / 64, words);
+    const size_t part = by % 64;
+    for (size_t i = whole; i + 1 < words; ++i) {
+      words_[i - whole] =
+          (words_[i] >> part) | (words_[i + 1] << 1U << (63 - part));
     }
+    if (whole < words) {
+      words_[words - 1 - whole] = words_[words - 1] >> part;
+    }
+    detail::fill(words_, words - whole, whole, 0ULL);
     return *this;
   }
   constexpr bitset operator~() const noexcept {
@@ -211,25 +238,8 @@ CTC_EXPORT template <size_t N> struct bitset {
     words_[place / 64] =
         value ? words_[place / 64] | bit : words_[place / 64] & ~bit;
   }
-  /// The 64 bits in front of a place, which may lie in two words or behind the
-  /// last one.
-  constexpr detail::bits word_below_(size_t upto) const noexcept {
-    const size_t high = upto / 64;
-    const size_t shift = upto % 64;
-    const detail::bits upper =
-        high < words && shift > 0 ? words_[high] << (64 - shift) : 0;
-    const detail::bits lower =
-        high > 0 && high <= words ? words_[high - 1] >> shift : 0;
-    return upper | lower;
-  }
   /// The last word may have more bits than there are.
-  constexpr void trim_() noexcept {
-    if constexpr (N % 64 != 0) {
-      words_[words - 1] &= ~0ULL >> (64 - (N % 64));
-    } else if constexpr (N == 0) {
-      words_[0] = 0;
-    }
-  }
+  constexpr void trim_() noexcept { words_[words - 1] &= last_; }
   template <class CharT>
   constexpr void read_(basic_string_view<CharT> text, CharT zero, CharT one) {
     const size_t many = text.size() < N ? text.size() : N;
