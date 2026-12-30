@@ -1,0 +1,23 @@
+# Made by a program, or kept as it was.
+single-header/*
+tests/*.cpp
+
+# Older than this format. Each leaves the list when it is next rewritten.
+ctc.cppm
+examples/config.cpp
+include/ctc.hpp
+include/ctc/array.hpp
+include/ctc/cfunction.hpp
+include/ctc/deque.hpp
+include/ctc/forward_list.hpp
+include/ctc/list.hpp
+include/ctc/map.hpp
+include/ctc/pair.hpp
+include/ctc/queue.hpp
+include/ctc/set.hpp
+include/ctc/stack.hpp
+include/ctc/string.hpp
+include/ctc/unordered_map.hpp
+include/ctc/unordered_set.hpp
+include/ctc/utility.hpp
+include/ctc/vector.hpp
