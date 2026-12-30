@@ -13,12 +13,17 @@ template <class R, class... Arguments> struct callable {
   callable() = default;
   callable(const callable &) = delete;
   callable &operator=(const callable &) = delete;
-  CTC_CONSTEXPR_20 virtual ~callable() = default;
   CTC_CONSTEXPR_20 virtual R call(Arguments &&...arguments) = 0;
   CTC_CONSTEXPR_20 virtual void
   copy_to(cfunction<R(Arguments...)> &other) const = 0;
   CTC_CONSTEXPR_20 virtual void
   move_to(cfunction<R(Arguments...)> &other) noexcept = 0;
+  /// GCC 10 can't delete anything by its virtual destructor while compiling, so
+  /// each function deletes itself.
+  CTC_CONSTEXPR_20 virtual void end(bool is_elsewhere) noexcept = 0;
+
+protected:
+  ~callable() = default;
 };
 
 /// What a call gives, if a function can be called with these arguments and
@@ -63,8 +68,8 @@ struct signature_of<R (C::*)(Arguments...) const noexcept> {
 } // namespace detail
 
 /// std::function that also works while compiling, since C++20. There it takes
-/// memory from the compiler, and at run time only if the function doesn't fit
-/// into the room of four pointers.
+/// memory from the compiler, and at run time only if the function is larger
+/// than three pointers.
 CTC_EXPORT template <class R, class... Arguments>
 class cfunction<R(Arguments...)> {
   using callable = detail::callable<R, Arguments...>;
@@ -131,7 +136,7 @@ public:
                                    decltype(nullptr)) noexcept {
     return static_cast<bool>(a);
   }
-#if CTC_STANDARD < 202002L
+#if CTC_STANDARD <= 201703L
   friend constexpr bool operator==(decltype(nullptr),
                                    const cfunction &a) noexcept {
     return !a;
@@ -148,9 +153,6 @@ private:
     CTC_CONSTEXPR_20 explicit holder(F &&from)
         : function(static_cast<F &&>(from)) {}
     CTC_CONSTEXPR_20 explicit holder(const F &from) : function(from) {}
-    // GCC defines one that isn't written here too late to delete a holder while
-    // compiling.
-    CTC_CONSTEXPR_20 ~holder() override = default;
     CTC_CONSTEXPR_20 R call(Arguments &&...arguments) override {
       if constexpr (detail::is_same<R, void>) {
         static_cast<void>(function(static_cast<Arguments &&>(arguments)...));
@@ -163,6 +165,13 @@ private:
     }
     CTC_CONSTEXPR_20 void move_to(cfunction &other) noexcept override {
       other.hold(static_cast<F &&>(function));
+    }
+    CTC_CONSTEXPR_20 void end(bool is_elsewhere) noexcept override {
+      if (is_elsewhere) {
+        delete this;
+      } else {
+        this->~holder();
+      }
     }
   };
 
@@ -196,15 +205,10 @@ private:
     }
   }
   CTC_CONSTEXPR_20 void let_go() noexcept {
-    if (function_ == nullptr) {
-      return;
+    if (function_ != nullptr) {
+      function_->end(is_elsewhere());
+      function_ = nullptr;
     }
-    if (is_elsewhere()) {
-      delete function_;
-    } else {
-      function_->~callable();
-    }
-    function_ = nullptr;
   }
 
   callable *function_ = nullptr;

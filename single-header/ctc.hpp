@@ -55,7 +55,7 @@ SOFTWARE.
 #else
 #include <cstddef> // std::byte
 #include <initializer_list>
-#if CTC_STANDARD < 202002L
+#if CTC_STANDARD <= 201703L
 #include <numeric> // the smallest header with the tags of iterators; later standards do without them
 #elif CTC_STANDARD > 202302L
 #include <new>
@@ -63,7 +63,7 @@ SOFTWARE.
 #endif
 #endif
 
-#if CTC_STANDARD >= 202002L
+#if CTC_STANDARD > 201703L
 #define CTC_CONSTEXPR_20 constexpr
 #else
 #define CTC_CONSTEXPR_20
@@ -287,7 +287,7 @@ template <class A, class B> constexpr bool less_than(const A &a, const B &b) {
   return other != upto;
 }
 
-#if CTC_STANDARD >= 202002L
+#if CTC_STANDARD > 201703L
 /// The elements decide what the result is, and <compare> has to be included for
 /// it, as for every <=>.
 template <class A, class B>
@@ -326,7 +326,7 @@ namespace detail {
 
 // std works out the category of an iterator from what it can do, but only since
 // C++20. Before, it has to be told.
-#if CTC_STANDARD >= 202002L
+#if CTC_STANDARD > 201703L
 struct one_way {};
 struct counted_way {};
 struct two_ways {};
@@ -611,7 +611,7 @@ CTC_EXPORT template <class T, size_t N>
 constexpr bool operator>=(const array<T, N> &a, const array<T, N> &b) {
   return !(a < b);
 }
-#if CTC_STANDARD >= 202002L
+#if CTC_STANDARD > 201703L
 CTC_EXPORT template <class T, size_t N>
 constexpr auto operator<=>(const array<T, N> &a, const array<T, N> &b)
     -> decltype(detail::three_way(a, b)) {
@@ -636,12 +636,17 @@ template <class R, class... Arguments> struct callable {
   callable() = default;
   callable(const callable &) = delete;
   callable &operator=(const callable &) = delete;
-  CTC_CONSTEXPR_20 virtual ~callable() = default;
   CTC_CONSTEXPR_20 virtual R call(Arguments &&...arguments) = 0;
   CTC_CONSTEXPR_20 virtual void
   copy_to(cfunction<R(Arguments...)> &other) const = 0;
   CTC_CONSTEXPR_20 virtual void
   move_to(cfunction<R(Arguments...)> &other) noexcept = 0;
+  /// GCC 10 can't delete anything by its virtual destructor while compiling, so
+  /// each function deletes itself.
+  CTC_CONSTEXPR_20 virtual void end(bool is_elsewhere) noexcept = 0;
+
+protected:
+  ~callable() = default;
 };
 
 /// What a call gives, if a function can be called with these arguments and
@@ -686,8 +691,8 @@ struct signature_of<R (C::*)(Arguments...) const noexcept> {
 } // namespace detail
 
 /// std::function that also works while compiling, since C++20. There it takes
-/// memory from the compiler, and at run time only if the function doesn't fit
-/// into the room of four pointers.
+/// memory from the compiler, and at run time only if the function is larger
+/// than three pointers.
 CTC_EXPORT template <class R, class... Arguments>
 class cfunction<R(Arguments...)> {
   using callable = detail::callable<R, Arguments...>;
@@ -754,7 +759,7 @@ public:
                                    decltype(nullptr)) noexcept {
     return static_cast<bool>(a);
   }
-#if CTC_STANDARD < 202002L
+#if CTC_STANDARD <= 201703L
   friend constexpr bool operator==(decltype(nullptr),
                                    const cfunction &a) noexcept {
     return !a;
@@ -771,9 +776,6 @@ private:
     CTC_CONSTEXPR_20 explicit holder(F &&from)
         : function(static_cast<F &&>(from)) {}
     CTC_CONSTEXPR_20 explicit holder(const F &from) : function(from) {}
-    // GCC defines one that isn't written here too late to delete a holder while
-    // compiling.
-    CTC_CONSTEXPR_20 ~holder() override = default;
     CTC_CONSTEXPR_20 R call(Arguments &&...arguments) override {
       if constexpr (detail::is_same<R, void>) {
         static_cast<void>(function(static_cast<Arguments &&>(arguments)...));
@@ -786,6 +788,13 @@ private:
     }
     CTC_CONSTEXPR_20 void move_to(cfunction &other) noexcept override {
       other.hold(static_cast<F &&>(function));
+    }
+    CTC_CONSTEXPR_20 void end(bool is_elsewhere) noexcept override {
+      if (is_elsewhere) {
+        delete this;
+      } else {
+        this->~holder();
+      }
     }
   };
 
@@ -819,15 +828,10 @@ private:
     }
   }
   CTC_CONSTEXPR_20 void let_go() noexcept {
-    if (function_ == nullptr) {
-      return;
+    if (function_ != nullptr) {
+      function_->end(is_elsewhere());
+      function_ = nullptr;
     }
-    if (is_elsewhere()) {
-      delete function_;
-    } else {
-      function_->~callable();
-    }
-    function_ = nullptr;
   }
 
   callable *function_ = nullptr;
@@ -931,7 +935,18 @@ inline constexpr bool always_filled =
 /// can be a template argument.
 template <class T, size_t N, spare = spare_of<T>> struct places {
   T items[N + (N == 0)]{};
+#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ == 10
+  // GCC 10 tells a place that was never used from one that is empty again.
+  static constexpr places make() noexcept {
+    places made;
+    for (T &one : made.items) {
+      one = T{};
+    }
+    return made;
+  }
+#else
   static constexpr places make() noexcept { return places(); }
+#endif
 };
 
 template <class T, size_t N> struct places<T, N, spare::zero> {
@@ -1334,7 +1349,7 @@ constexpr auto operator>=(const comparable<Kind, A> &a,
                           const comparable<Kind, B> &b) -> decltype(a < b) {
   return !(a < b);
 }
-#if CTC_STANDARD >= 202002L
+#if CTC_STANDARD > 201703L
 CTC_EXPORT template <class Kind, class A, class B>
 constexpr auto operator<=>(const comparable<Kind, A> &a,
                            const comparable<Kind, B> &b)
@@ -1368,7 +1383,7 @@ CTC_EXPORT inline constexpr from_range_t from_range{};
 
 /// The same container with exactly as much room as it needs:
 /// ctc::shrunk<value>().
-#if CTC_STANDARD >= 202002L
+#if CTC_STANDARD > 201703L
 CTC_EXPORT template <auto Container>
 #else
 CTC_EXPORT template <const auto &Container>
@@ -1494,7 +1509,9 @@ template <class Core> struct constructors : Core {
     this->append_range_(static_cast<Range &&>(range));
   }
   constexpr auto &operator=(std::initializer_list<value_type> list) {
-    return this->assign(list);
+    this->clear();
+    this->append_(list.begin(), list.end());
+    return this->me();
   }
 };
 
@@ -3027,7 +3044,7 @@ CTC_EXPORT template <class A, class B, class C, class D>
 constexpr bool operator>=(const pair<A, B> &a, const pair<C, D> &b) {
   return !(a < b);
 }
-#if CTC_STANDARD >= 202002L
+#if CTC_STANDARD > 201703L
 CTC_EXPORT template <class A, class B, class C, class D>
 constexpr auto operator<=>(const pair<A, B> &a, const pair<C, D> &b)
     -> decltype(true ? a.first <=> b.first : a.second <=> b.second) {
@@ -4188,7 +4205,7 @@ CTC_EXPORT template <class A, class B, class CharT = both_letters<A, B>>
 constexpr bool operator>=(const A &a, const B &b) {
   return view_of<CharT>(a).compare(b) >= 0;
 }
-#if CTC_STANDARD >= 202002L
+#if CTC_STANDARD > 201703L
 CTC_EXPORT template <class A, class B, class CharT = both_letters<A, B>>
 constexpr auto operator<=>(const A &a, const B &b) {
   return view_of<CharT>(a).compare(b) <=> 0;
