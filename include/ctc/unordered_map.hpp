@@ -36,8 +36,9 @@ struct unordered_map
   /// A copy with another capacity.
   template <size_t M>
   constexpr unordered_map<Key, Value, M, Hash, KeyEqual> with_capacity() const {
-    return {this->begin(), this->end(), 0, this->hash_function(),
-            this->key_eq()};
+    return {
+        this->begin(), this->end(), 0, this->hash_function(), this->key_eq(),
+    };
   }
 };
 
@@ -60,8 +61,9 @@ struct unordered_multimap
   template <size_t M>
   constexpr unordered_multimap<Key, Value, M, Hash, KeyEqual>
   with_capacity() const {
-    return {this->begin(), this->end(), 0, this->hash_function(),
-            this->key_eq()};
+    return {
+        this->begin(), this->end(), 0, this->hash_function(), this->key_eq(),
+    };
   }
 };
 

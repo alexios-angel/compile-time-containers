@@ -49,8 +49,11 @@ struct forward_list
   template <class... Arguments>
   constexpr iterator emplace_after(const_iterator where,
                                    Arguments &&...arguments) {
-    return {this, this->link_(where.place, this->next_[where.place],
-                              static_cast<Arguments &&>(arguments)...)};
+    return {
+        this,
+        this->link_(where.place, this->next_[where.place],
+                    static_cast<Arguments &&>(arguments)...),
+    };
   }
   /// Puts elements behind another one, and gives the last new one.
   constexpr iterator insert_after(const_iterator where, const T &value) {

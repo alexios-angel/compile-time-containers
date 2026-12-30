@@ -51,8 +51,11 @@ struct list : detail::list_with_ends<list<T, N>, T, N> {
 
   template <class... Arguments>
   constexpr iterator emplace(const_iterator where, Arguments &&...arguments) {
-    return {this, this->link_(this->prev_[where.place], where.place,
-                              static_cast<Arguments &&>(arguments)...)};
+    return {
+        this,
+        this->link_(this->prev_[where.place], where.place,
+                    static_cast<Arguments &&>(arguments)...),
+    };
   }
   using base::insert;
   /// Puts elements in front of another one, and gives the first new one.

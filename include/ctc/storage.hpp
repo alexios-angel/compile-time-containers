@@ -9,11 +9,11 @@
 namespace ctc::detail {
 
 /// What is in a place that isn't used.
-enum class spare {
+enum class spare : unsigned char {
   value, // T{}
   zero, // an element whose bytes are zero, as the compiler can't work out a T{}
   bytes, // no element, but it can be copied and forgotten as bytes are
-  nothing
+  nothing,
 };
 
 template <class T, class = void>
@@ -55,9 +55,8 @@ template <class T> inline constexpr bool has_constant_zero = false;
 #endif
 
 template <class T> constexpr spare choose_spare() {
-  if constexpr (!CTC_IS_TRIVIALLY_DESTRUCTIBLE(T)) {
-    return spare::nothing;
-  } else if constexpr (__is_assignable(T &, T) && has_default<T>()) {
+  if constexpr (CTC_IS_TRIVIALLY_DESTRUCTIBLE(T) && __is_assignable(T &, T) &&
+                has_default<T>()) {
     return spare::value;
   } else if constexpr (__is_trivially_copyable(T) && __is_constructible(T, T)) {
     return __is_assignable(T &, T) && has_constant_zero<T> ? spare::zero
@@ -89,10 +88,13 @@ inline constexpr bool filled_while_compiling<
          spare_of<T> == spare::nothing && has_default<T>()>> = true;
 #endif
 
+/// How many places there are for so many elements. An array has at least one.
+template <size_t N> inline constexpr size_t places_for = N == 0 ? 1 : N;
+
 /// Memory for elements. All members are public, because only then a container
 /// can be a template argument.
 template <class T, size_t N, spare = spare_of<T>> struct places {
-  T items[N + (N == 0)]{};
+  T items[places_for<N>]{};
 #if defined(__GNUC__) && !defined(__clang__) && __GNUC__ == 10
   // GCC 10 tells a place that was never used from one that is empty again.
   static constexpr places make() noexcept {
@@ -108,14 +110,14 @@ template <class T, size_t N, spare = spare_of<T>> struct places {
 };
 
 template <class T, size_t N> struct places<T, N, spare::zero> {
-  T items[N + (N == 0)];
+  T items[places_for<N>];
   static constexpr places make() noexcept { return zeroed<places>(); }
 };
 
 template <class T, size_t N> struct places<T, N, spare::bytes> {
   union {
     char none;
-    T items[N + (N == 0)];
+    T items[places_for<N>];
   };
   constexpr places() noexcept : none() {}
   static constexpr places make() noexcept { return places(); }
@@ -125,9 +127,9 @@ struct fill_all {};
 template <class T, size_t N> struct places<T, N, spare::nothing> {
   union {
     char none;
-    T items[N + (N == 0)];
+    T items[places_for<N>];
   };
-  static constexpr bool fills = filled_while_compiling<T, N + (N == 0)>;
+  static constexpr bool fills = filled_while_compiling<T, places_for<N>>;
   constexpr places() noexcept : none() {}
   constexpr explicit places(fill_all /*of them*/) : items{} {}
   places(const places &) = delete;
@@ -167,8 +169,10 @@ constexpr T make(Arguments &&...arguments) {
 }
 template <class T, class First, class... Rest>
 constexpr T make_parts(First &&first, Rest &&...rest) {
-  return {make<decltype(T::first)>(static_cast<First &&>(first)),
-          make<decltype(T::second)>(static_cast<Rest &&>(rest)...)};
+  return {
+      make<decltype(T::first)>(static_cast<First &&>(first)),
+      make<decltype(T::second)>(static_cast<Rest &&>(rest)...),
+  };
 }
 
 // The functions below take the array of a container and numbers of places in
@@ -267,8 +271,8 @@ constexpr void copy_to(T (&all)[M], size_t to, It from, size_t many) {
   constexpr bool is_near = is_same<It, T *> || is_same<It, const T *>;
   if constexpr (is_near && __is_trivially_copyable(T)) {
     if (CTC_CAN_MOVE_MEMORY()) {
-      return CTC_MOVE_MEMORY(static_cast<void *>(all + to), from,
-                             many * sizeof(T));
+      CTC_MOVE_MEMORY(static_cast<void *>(all + to), from, many * sizeof(T));
+      return;
     }
   }
   if constexpr (is_near && always_filled<T>) {
@@ -358,8 +362,9 @@ template <class T, size_t M>
 constexpr void slide(T (&all)[M], size_t to, size_t from, size_t many) {
   if constexpr (__is_trivially_copyable(T)) {
     if (CTC_CAN_MOVE_MEMORY()) {
-      return CTC_MOVE_MEMORY(static_cast<void *>(all + to), all + from,
-                             many * sizeof(T));
+      CTC_MOVE_MEMORY(static_cast<void *>(all + to), all + from,
+                      many * sizeof(T));
+      return;
     }
   }
   if (to < from) {

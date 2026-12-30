@@ -9,19 +9,23 @@
 
 namespace ctc::detail {
 
-constexpr int digits_of(size_t number) noexcept {
-  return number == 0 ? 0 : 1 + digits_of(number / 2);
+constexpr unsigned digits_of(size_t number) noexcept {
+  unsigned digits = 0;
+  for (; number != 0; number /= 2) {
+    ++digits;
+  }
+  return digits;
 }
 
 /// Which elements have a hash: head_ is the last one that came, and behind_ is
 /// the one before it.
 template <size_t N, bool Hashes> struct buckets {
-  static constexpr int digits = digits_of(N - 1);
-  static constexpr size_t count = size_t(1) << digits;
+  static constexpr unsigned digits = digits_of(N - 1);
+  static constexpr size_t count = static_cast<size_t>(1) << digits;
   number_upto<N> head_[count]{};
   number_upto<N> behind_[N + 1]{};
   static constexpr size_t of_(size_t hash) noexcept {
-    return static_cast<size_t>(hash * 0x9E3779B97F4A7C15ULL >> (64 - digits));
+    return static_cast<size_t>(hash * 0x9E3779B97F4A7C15ULL >> (64U - digits));
   }
   /// The elements behind one that is gone have moved. Buckets that are empty
   /// now are left out, because GCC up to 14 tells a number that became 0 from
@@ -194,15 +198,19 @@ struct hashed : with_keys<hashed_base<Kind, Self, Key, T, Elements>, Self, Key,
   template <class K = Key>
   constexpr pair<iterator, iterator> equal_range(const K &key) {
     const size_t last = spot_(key).at;
-    return {iterator_at_(first_like_(last)),
-            iterator_at_(last == 0 ? 0 : elements_.next_[last])};
+    return {
+        iterator_at_(first_like_(last)),
+        iterator_at_(last == 0 ? 0 : elements_.next_[last]),
+    };
   }
   template <class K = Key>
   constexpr pair<const_iterator, const_iterator>
   equal_range(const K &key) const {
     const size_t last = spot_(key).at;
-    return {const_iterator(&elements_, first_like_(last)),
-            const_iterator(&elements_, last == 0 ? 0 : elements_.next_[last])};
+    return {
+        const_iterator(&elements_, first_like_(last)),
+        const_iterator(&elements_, last == 0 ? 0 : elements_.next_[last]),
+    };
   }
 
   using core::erase;
@@ -363,7 +371,8 @@ struct hashed : with_keys<hashed_base<Kind, Self, Key, T, Elements>, Self, Key,
   }
   template <class... Arguments>
   constexpr iterator make_at_(const spot &where, Arguments &&...arguments) {
-    size_t before = elements_.prev_[0], next = 0;
+    size_t before = elements_.prev_[0];
+    size_t next = 0;
     if (Several && where.taken) {
       before = where.at;
       next = elements_.next_[before];

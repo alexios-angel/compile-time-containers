@@ -27,8 +27,9 @@ struct unordered_set
   /// A copy with another capacity.
   template <size_t M>
   constexpr unordered_set<Key, M, Hash, KeyEqual> with_capacity() const {
-    return {this->begin(), this->end(), 0, this->hash_function(),
-            this->key_eq()};
+    return {
+        this->begin(), this->end(), 0, this->hash_function(), this->key_eq(),
+    };
   }
 };
 
@@ -49,8 +50,9 @@ struct unordered_multiset
   /// A copy with another capacity.
   template <size_t M>
   constexpr unordered_multiset<Key, M, Hash, KeyEqual> with_capacity() const {
-    return {this->begin(), this->end(), 0, this->hash_function(),
-            this->key_eq()};
+    return {
+        this->begin(), this->end(), 0, this->hash_function(), this->key_eq(),
+    };
   }
 };
 

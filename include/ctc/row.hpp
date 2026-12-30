@@ -8,10 +8,10 @@
 namespace ctc::detail {
 
 /// How the places of a row follow each other.
-enum class shape {
+enum class shape : unsigned char {
   line, // from the first one on
   text, // the same, with a terminator behind the last element
-  ring  // from any one on, and after the last one comes the first
+  ring, // from any one on, and after the last one comes the first
 };
 
 template <bool Moves> struct first_place {
@@ -85,7 +85,7 @@ struct row : row_base<Kind, Self, T, N, Shape>,
              first_place<Shape == shape::ring> {
   static constexpr bool is_ring = Shape == shape::ring;
   static constexpr bool at_once = spare_of<T> != spare::nothing;
-  static constexpr size_t room = N + (Shape != shape::line);
+  static constexpr size_t room = Shape == shape::line ? N : N + 1;
   using base = row_base<Kind, Self, T, N, Shape>;
   using iterator = typename base::iterator;
   using const_iterator = typename base::const_iterator;
@@ -222,7 +222,7 @@ struct row : row_base<Kind, Self, T, N, Shape>,
   constexpr iterator insert(const_iterator where, It from, It upto) {
     const size_t at = number_of_(where);
     if constexpr (at_once && can_jump<It>) {
-      const size_t many = static_cast<size_t>(upto - from);
+      const auto many = static_cast<size_t>(upto - from);
       open_(at, many);
       fill_(at, from, many);
       return iterator_at_(at);
@@ -234,12 +234,14 @@ struct row : row_base<Kind, Self, T, N, Shape>,
   }
   template <class Range>
   constexpr iterator insert_range(const_iterator where, Range &&range) {
-    const size_t at = number_of_(where), before = size_;
+    const size_t at = number_of_(where);
+    const size_t before = size_;
     this->append_range_(static_cast<Range &&>(range));
     return settle_(at, before);
   }
   constexpr iterator erase(const_iterator from, const_iterator upto) {
-    const size_t at = number_of_(from), many = static_cast<size_t>(upto - from);
+    const size_t at = number_of_(from);
+    const auto many = static_cast<size_t>(upto - from);
     CTC_REQUIRE(many <= size_ - at,
                 "ctc: these are no elements of the container");
     if constexpr (is_ring) {
@@ -277,10 +279,10 @@ struct row : row_base<Kind, Self, T, N, Shape>,
       size_t left = size_;
       bool same = size_ == other.size_;
       while (same && left > 0) {
-        const size_t a = place_(size_ - left), b = other.place_(size_ - left);
-        const size_t further =
-            room - a < Other::room - b ? room - a : Other::room - b;
-        const size_t piece = left < further ? left : further;
+        const size_t a = place_(size_ - left);
+        const size_t b = other.place_(size_ - left);
+        const size_t piece =
+            smaller_of(left, smaller_of(room - a, Other::room - b));
         same = same_bytes(places_.items + a, other.places_.items + b, piece);
         left -= piece;
       }
@@ -375,8 +377,8 @@ struct row : row_base<Kind, Self, T, N, Shape>,
     end_at_(size_ + many);
   }
   constexpr void fill_with_(size_t at, size_t many, const T &value) {
-    const size_t place = place_(at),
-                 here = is_ring && many > room - place ? room - place : many;
+    const size_t place = place_(at);
+    const size_t here = is_ring ? smaller_of(many, room - place) : many;
     fill(places_.items, place, here, value);
     if constexpr (is_ring) {
       fill(places_.items, 0, many - here, value);
@@ -413,11 +415,11 @@ struct row : row_base<Kind, Self, T, N, Shape>,
     const bool down = to < from;
     while (many > 0) {
       const size_t last = down ? 0 : many - 1;
-      const size_t target = place_(to + last), source = place_(from + last);
-      const size_t further = target < source ? source : target,
-                   nearer = target < source ? target : source;
-      const size_t in_reach = down ? room - further : nearer + 1,
-                   piece = many < in_reach ? many : in_reach;
+      const size_t target = place_(to + last);
+      const size_t source = place_(from + last);
+      const size_t in_reach = down ? room - larger_of(target, source)
+                                   : smaller_of(target, source) + 1;
+      const size_t piece = smaller_of(many, in_reach);
       slide(places_.items, down ? target : target + 1 - piece,
             down ? source : source + 1 - piece, piece);
       many -= piece;

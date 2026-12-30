@@ -31,8 +31,13 @@ CTC_EXPORT template <class First, class Second> struct pair {
     return {static_cast<A>(first), static_cast<B>(second)};
   }
 
-  constexpr void swap(pair &other) { detail::exchange(*this, other); }
-  friend constexpr void swap(pair &a, pair &b) { a.swap(b); }
+  constexpr void
+  swap(pair &other) noexcept(noexcept(detail::exchange(*this, other))) {
+    detail::exchange(*this, other);
+  }
+  friend constexpr void swap(pair &a, pair &b) noexcept(noexcept(a.swap(b))) {
+    a.swap(b);
+  }
 };
 
 template <class First, class Second> pair(First, Second) -> pair<First, Second>;

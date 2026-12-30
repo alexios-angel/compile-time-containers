@@ -39,6 +39,14 @@ Checks:
   - '-readability-use-anyofallof'
   - '-readability-use-std-min-max'
 
+  # ctc converts by itself where std does, and operator= gives the container,
+  # which is made of the class that has the operator.
+  - '-misc-explicit-constructor'
+  - '-misc-unconventional-assign-operator'
+  - '-bugprone-return-const-ref-from-parameter'
+  # std::forward is a static_cast in a large header.
+  - '-cppcoreguidelines-missing-std-forward'
+
   # They complain about what is usual in this kind of code: small structs with
   # public members, tables full of numbers, short names in short functions.
   - '-bugprone-easily-swappable-parameters'
@@ -66,3 +74,13 @@ CheckOptions:
   readability-identifier-naming.DefaultCase: lower_case
   readability-identifier-naming.TemplateParameterCase: aNy_CasE
   readability-identifier-naming.MacroDefinitionCase: UPPER_CASE
+  readability-identifier-naming.MemberCase: lower_case
+  readability-identifier-naming.MemberIgnoredRegexp: '.*_'
+  readability-identifier-naming.MethodCase: lower_case
+  readability-identifier-naming.MethodIgnoredRegexp: '.*_'
+  readability-identifier-naming.FunctionCase: lower_case
+  readability-identifier-naming.FunctionIgnoredRegexp: '.*_'
+  readability-identifier-naming.ClassConstantCase: lower_case
+  readability-identifier-naming.ClassConstantIgnoredRegexp: '.*_'
+  readability-identifier-naming.ClassMemberCase: lower_case
+  readability-identifier-naming.ClassMemberIgnoredRegexp: '.*_'

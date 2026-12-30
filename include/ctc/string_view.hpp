@@ -71,8 +71,10 @@ template <class Self, class CharT, class Base> struct questions : Base {
   constexpr view_type substr(size_t from = 0, size_t count = npos) const {
     const size_t size = this->me().size();
     CTC_REQUIRE(from <= size, "ctc: the text ends in front of this position");
-    return {this->me().data() + from,
-            count < size - from ? count : size - from};
+    return {
+        this->me().data() + from,
+        count < size - from ? count : size - from,
+    };
   }
   constexpr view_type subview(size_t from = 0, size_t count = npos) const {
     return substr(from, count);
@@ -263,8 +265,8 @@ using both_letters =
 
 CTC_EXPORT template <class A, class B, class CharT = both_letters<A, B>>
 constexpr bool operator==(const A &a, const B &b) {
-  const basic_string_view<CharT> left = view_of<CharT>(a),
-                                 right = view_of<CharT>(b);
+  const basic_string_view<CharT> left = view_of<CharT>(a);
+  const basic_string_view<CharT> right = view_of<CharT>(b);
   return left.size() == right.size() &&
          same_bytes(left.data(), right.data(), left.size());
 }
@@ -372,7 +374,7 @@ CTC_EXPORT using string_view = basic_string_view<char>;
 CTC_EXPORT using wstring_view = basic_string_view<wchar_t>;
 CTC_EXPORT using u16string_view = basic_string_view<char16_t>;
 CTC_EXPORT using u32string_view = basic_string_view<char32_t>;
-#if defined(__cpp_char8_t)
+#ifdef __cpp_char8_t
 CTC_EXPORT using u8string_view = basic_string_view<char8_t>;
 #endif
 

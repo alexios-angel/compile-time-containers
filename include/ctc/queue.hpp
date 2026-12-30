@@ -104,7 +104,7 @@ private:
   /// child is larger.
   constexpr void sink(size_t at, size_t size, T one) {
     const auto &compare = this->get_();
-    for (size_t child = 2 * at + 1; child < size; child = 2 * at + 1) {
+    for (size_t child = (2 * at) + 1; child < size; child = (2 * at) + 1) {
       if (child + 1 < size && compare(this->c[child], this->c[child + 1])) {
         ++child;
       }

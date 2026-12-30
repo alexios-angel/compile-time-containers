@@ -2,6 +2,7 @@
 # Everything that CI checks with one compiler. To mend the format, run the same command with -i.
 export CXX="${CXX:-clang++}"
 uvx clang-format@23.1.8 --dry-run --Werror $(git ls-files '*.cpp' '*.cppm' '*.hpp')
+uvx clang-tidy@23.1.8 --quiet --warnings-as-errors='*' include/ctc.hpp -- -x c++ -std=c++17 -I include
 tools/single_header.py --check
 tools/readme_code.py
 cmake --workflow --preset debug

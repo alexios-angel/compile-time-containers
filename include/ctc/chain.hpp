@@ -43,8 +43,8 @@ constexpr size_t sort_chain(Number (&next)[M], size_t &rest, size_t count,
     next[only] = 0;
     return only;
   }
-  const size_t a = sort_chain(next, rest, count / 2, less),
-               b = sort_chain(next, rest, count - count / 2, less);
+  const size_t a = sort_chain(next, rest, count / 2, less);
+  const size_t b = sort_chain(next, rest, count - (count / 2), less);
   return merge_chains(next, a, b, less);
 }
 

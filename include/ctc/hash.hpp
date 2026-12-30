@@ -12,7 +12,7 @@ using hash_number = unsigned long long;
 /// Spreads what is different in two numbers over all of their bits.
 constexpr hash_number mixed(hash_number a, hash_number b) noexcept {
   a = (a ^ b) * 0x9E3779B97F4A7C15ULL;
-  return a ^ (a >> 32);
+  return a ^ (a >> 32U);
 }
 
 template <class CharT>
@@ -40,7 +40,7 @@ constexpr hash_number hash_of_letters(const CharT *text,
     }
     hash_number rest = 0;
     for (; count > 0; --count) {
-      rest = rest << 8 | letter_number(text[count - 1]);
+      rest = rest << 8U | letter_number(text[count - 1]);
     }
     return mixed(hash, rest);
   } else {

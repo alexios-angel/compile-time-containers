@@ -197,7 +197,8 @@ struct keyed : Base {
       }
       return {
           this->me().make_at_(found, static_cast<Arguments &&>(arguments)...),
-          true};
+          true,
+      };
     }
   }
   template <class... Arguments>
