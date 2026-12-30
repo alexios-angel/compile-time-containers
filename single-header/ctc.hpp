@@ -3630,15 +3630,12 @@ struct sorted
     const auto &compare = this->get_();
     const auto &all = elements_.places_.items;
     size_t at = 0;
-    for (size_t rest = elements_.size_; rest > 0;) {
-      const size_t half = rest / 2;
-      if (CTC_GUESSED(Behind
-                          ? !compare(wanted, this->key_of_(all[at + half]))
-                          : compare(this->key_of_(all[at + half]), wanted))) {
-        at += half + 1;
-        rest -= half + 1;
-      } else {
-        rest = half;
+    for (size_t rest = elements_.size_; rest > 0; rest /= 2) {
+      if (CTC_GUESSED(
+              Behind ? !compare(wanted, this->key_of_(all[at + rest / 2]))
+                     : compare(this->key_of_(all[at + rest / 2]), wanted))) {
+        at += rest / 2 + 1;
+        --rest; // the one in the middle
       }
     }
     return at;
