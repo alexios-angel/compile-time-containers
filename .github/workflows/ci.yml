@@ -53,10 +53,12 @@ jobs:
           *) packages=clang-$version ;;
           esac
           sudo apt-get update && sudo apt-get install --yes ninja-build $packages
-      # Each standard that the compiler knows.
+      # Each standard that the compiler knows. GCC 9 knows C++20 as c++2a.
       - run: &all-standards |
           for standard in 17 20 23 26; do
-            echo 'int main() {}' > try.cpp && $CXX -std=c++$standard -fsyntax-only try.cpp || continue
+            echo 'int main() {}' > try.cpp
+            $CXX -std=c++$standard -fsyntax-only try.cpp ||
+              $CXX -std=c++${standard/20/2a} -fsyntax-only try.cpp || continue
             cmake -B build/$standard $CTC_OPTIONS -DCMAKE_CXX_STANDARD=$standard
             cmake --build build/$standard
             ctest --test-dir build/$standard --output-on-failure --timeout 300

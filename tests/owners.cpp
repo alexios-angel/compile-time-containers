@@ -4,7 +4,7 @@
 
 #include "check.hpp"
 
-#if __cplusplus > 201703L
+#if CTC_STANDARD > 201703L
 
 struct owner {
   int *place = nullptr;

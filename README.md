@@ -620,6 +620,8 @@ ctc is a folder of headers, and has no dependencies.
 
 CI builds and tests all of these, so its badge at the top says whether they work today.
 
+GCC 9 knows only parts of C++20. With `-std=c++2a`, it gets from ctc what C++17 has.
+
 #### Containers in containers with MSVC
 
 While compiling, MSVC refuses some functions of a container that lies in another one or in an array. Take another

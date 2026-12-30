@@ -9,7 +9,8 @@
 ## What has to stay true
 
 - Everything works in C++17, for GCC 9, clang 14 and MSVC 14.29 and everything newer. Ask for C++20
-  with `CTC_STANDARD > 201703L`, because GCC 10 calls it 201709L.
+  with `CTC_STANDARD > 201703L`, because GCC 10 calls it 201709L. So does GCC 9, which has too little of
+  it, and gets C++17.
 - `include/ctc/base.hpp` is the only header that includes something from outside. Another header there
   costs every user more than most containers do, so measure it first.
 - What `std` has under a name works here as it does there. What differs is in the README, with the

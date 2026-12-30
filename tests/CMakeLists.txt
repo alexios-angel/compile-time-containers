@@ -31,7 +31,9 @@ endfunction()
 file(GLOB sources CONFIGURE_DEPENDS *.cpp)
 add_programs(test ${sources})
 
-if(NOT CMAKE_CXX_STANDARD EQUAL 17)
+# These need C++20. For ctc, GCC 9 has only C++17, whatever it is asked for.
+if(NOT CMAKE_CXX_STANDARD EQUAL 17
+   AND NOT (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 10))
   # They were written for the first version of ctc, and stay as they are. One of
   # them is right as soon as it compiles, and so it has no main() of its own.
   file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/main.cpp "int main() {}\n")

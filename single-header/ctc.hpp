@@ -39,6 +39,8 @@ SOFTWARE.
 
 #ifdef _MSVC_LANG
 #define CTC_STANDARD _MSVC_LANG
+#elif defined(__GNUC__) && __GNUC__ < 10 && !defined(__clang__)
+#define CTC_STANDARD 201703L // GCC 9 with -std=c++2a has no <=> yet
 #else
 #define CTC_STANDARD __cplusplus
 #endif
