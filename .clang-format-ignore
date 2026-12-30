@@ -3,7 +3,6 @@ single-header/*
 tests/cxx20/*
 
 # Older than this format. Each leaves the list when it is next rewritten.
-ctc.cppm
 examples/config.cpp
 include/ctc.hpp
 include/ctc/array.hpp

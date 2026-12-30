@@ -1,177 +1,61 @@
 cmake_minimum_required(VERSION 3.14...4.3)
-
-if(NOT CMAKE_EXPERIMENTAL_CXX_STD AND NOT CMAKE_CXX_MODULE_STD)
-    if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.30" AND CMAKE_VERSION VERSION_LESS_EQUAL "4.0")
-        set(CMAKE_EXPERIMENTAL_CXX_IMPORT_STD "0e5b6991-d74f-4b3d-a41c-cf096e0b2508")
-    elseif(CMAKE_VERSION VERSION_GREATER_EQUAL "4.0" AND CMAKE_VERSION VERSION_LESS "4.0.3")
-        set(CMAKE_EXPERIMENTAL_CXX_IMPORT_STD "a9e1cf81-9932-4810-974b-6eccaf14e457")
-    elseif(CMAKE_VERSION VERSION_GREATER_EQUAL "4.0.3" AND CMAKE_VERSION VERSION_LESS "4.3")
-        set(CMAKE_EXPERIMENTAL_CXX_IMPORT_STD "d0edc3af-4c50-42ea-a356-e2862fe7a444")
-        set(CMAKE_CXX_MODULE_STD 1)
-    elseif(CMAKE_VERSION VERSION_GREATER_EQUAL "4.3")
-        set(CMAKE_EXPERIMENTAL_CXX_IMPORT_STD "451f2fe2-a8a2-47c3-bc32-94786d8fc91b")
-        set(CMAKE_CXX_MODULE_STD 1)
-    endif()
-endif()
-
-project(ctc
+project(
+  ctc
+  VERSION 0.3.0
+  DESCRIPTION "Containers like those of the standard library, for values that the compiler works out"
   HOMEPAGE_URL "https://github.com/alexios-angel/compile-time-containers"
-  VERSION 0.2.0
   LANGUAGES CXX)
-set(PROJECT_DESCRIPTION "Compile-time containers: constexpr strings, vectors and maps that stay structural.")
+
+if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
+  set(CTC_IS_TOP ON)
+else()
+  set(CTC_IS_TOP OFF)
+endif()
+set(CTC_CXX_STANDARD 20 CACHE STRING "The oldest C++ that a user of ctc may choose: 20 or 23")
+option(CTC_BUILD_TESTS "Build the tests and examples, which ctest runs" ${CTC_IS_TOP})
+option(CTC_MODULE "Build the module ctc, which needs C++20 and CMake 3.28" OFF)
+option(CTC_STRICT "Treat warnings as errors, for work on ctc itself" OFF)
 
 include(CMakePackageConfigHelpers)
-include(CMakeDependentOption)
 include(GNUInstallDirs)
-include(CTest)
-
-find_program(CTC_DPKG_BUILDPACKAGE_FOUND dpkg-buildpackage)
-find_program(CTC_RPMBUILD_FOUND rpmbuild)
-
-cmake_dependent_option(CTC_BUILD_TESTS "Build ctc tests" ON
-  "BUILD_TESTING;CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR" OFF)
-cmake_dependent_option(CTC_BUILD_EXAMPLES "Build ctc examples" ON
-  "CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR" OFF)
-cmake_dependent_option(CTC_BUILD_PACKAGE "Build ctc packages" ON
-  "CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR" OFF)
-cmake_dependent_option(CTC_BUILD_PACKAGE_DEB
-  "Create DEB package (${PROJECT_NAME})" ON
-  "CTC_BUILD_PACKAGE;CTC_DPKG_BUILDPACKAGE_FOUND" OFF)
-cmake_dependent_option(CTC_BUILD_PACKAGE_RPM
-  "Create RPM package (${PROJECT_NAME})" ON
-  "CTC_BUILD_PACKAGE;CTC_RPMBUILD_FOUND" OFF)
-
-option(CTC_MODULE "build C++ module (experimental)" OFF)
-option(CTC_PCH "Precompile ctc.hpp for tests and examples" ON)
-
-set(CTC_HEADERS
-	include/ctc.hpp
-	include/ctc/array.hpp
-	include/ctc/cfunction.hpp
-	include/ctc/deque.hpp
-	include/ctc/forward_list.hpp
-	include/ctc/list.hpp
-	include/ctc/map.hpp
-	include/ctc/pair.hpp
-	include/ctc/queue.hpp
-	include/ctc/set.hpp
-	include/ctc/stack.hpp
-	include/ctc/string.hpp
-	include/ctc/unordered_map.hpp
-	include/ctc/unordered_set.hpp
-	include/ctc/utility.hpp
-	include/ctc/vector.hpp)
 
 if(CTC_MODULE)
-	if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.29.20240416")
-		add_library(${PROJECT_NAME})
-
-		target_sources(${PROJECT_NAME} PUBLIC FILE_SET CXX_MODULES TYPE CXX_MODULES FILES ctc.cppm)
-		target_sources(${PROJECT_NAME} PUBLIC FILE_SET HEADERS TYPE HEADERS
-		    BASE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/include"
-		    FILES ${CTC_HEADERS})
-
-		# we are using `import std;`
-		if (NOT DEFINED CTC_CXX_STANDARD OR CTC_CXX_STANDARD LESS 23)
-			set(CTC_CXX_STANDARD 23)
-		endif()
-
-		target_compile_features(${PROJECT_NAME} PUBLIC cxx_std_${CTC_CXX_STANDARD})
-
-		install(TARGETS ${PROJECT_NAME} EXPORT ${PROJECT_NAME}-targets
-			FILE_SET CXX_MODULES DESTINATION "${CMAKE_INSTALL_LIBDIR}/cxx/${PROJECT_NAME}"
-			FILE_SET HEADERS DESTINATION "include")
-	else()
-		message(FATAL_ERROR "unsupported cmake for c++ modules")
-	endif()
+  include(cmake/module.cmake)
 else()
-	add_library(${PROJECT_NAME} INTERFACE)
-
-	target_include_directories(${PROJECT_NAME} INTERFACE
-	  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
-	  $<INSTALL_INTERFACE:include>)
-
-	if (NOT CTC_CXX_STANDARD)
-	  set(CTC_CXX_STANDARD 20)
-	endif()
-
-	target_compile_features(${PROJECT_NAME} INTERFACE cxx_std_${CTC_CXX_STANDARD})
-	set_property(TARGET ${PROJECT_NAME} PROPERTY CXX_SCAN_FOR_MODULES 0)
-
-	install(TARGETS ${PROJECT_NAME} EXPORT ${PROJECT_NAME}-targets)
-	install(DIRECTORY include/ DESTINATION include
-	    FILES_MATCHING PATTERN *.hpp)
+  add_library(ctc INTERFACE)
+  target_compile_features(ctc INTERFACE cxx_std_${CTC_CXX_STANDARD})
+  target_include_directories(ctc INTERFACE $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
+                                           $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+  install(TARGETS ctc EXPORT ctc-targets)
+  install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR} FILES_MATCHING PATTERN *.hpp)
 endif()
-
-add_library(${PROJECT_NAME}::${PROJECT_NAME} ALIAS ${PROJECT_NAME})
-
-if (NOT EXISTS "${PROJECT_BINARY_DIR}/${PROJECT_NAME}-config.cmake.in")
-  file(WRITE ${PROJECT_BINARY_DIR}/${PROJECT_NAME}-config.cmake.in [[
-    @PACKAGE_INIT@
-    include("${CMAKE_CURRENT_LIST_DIR}/@PROJECT_NAME@-targets.cmake")
-  ]])
-endif()
-
-configure_package_config_file(
-  "${PROJECT_BINARY_DIR}/${PROJECT_NAME}-config.cmake.in"
-  "${PROJECT_BINARY_DIR}/${PROJECT_NAME}-config.cmake"
-  INSTALL_DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/${PROJECT_NAME}"
-  NO_SET_AND_CHECK_MACRO
-  NO_CHECK_REQUIRED_COMPONENTS_MACRO)
-
-write_basic_package_version_file(ctc-config-version.cmake
-  VERSION ${PROJECT_VERSION}
-  COMPATIBILITY SameMajorVersion)
-
-install(EXPORT ${PROJECT_NAME}-targets
-  DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/${PROJECT_NAME}"
-  NAMESPACE ${PROJECT_NAME}::)
-install(
-  FILES
-    "${PROJECT_BINARY_DIR}/${PROJECT_NAME}-config-version.cmake"
-    "${PROJECT_BINARY_DIR}/${PROJECT_NAME}-config.cmake"
-  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/${PROJECT_NAME})
+add_library(ctc::ctc ALIAS ctc)
 
 if(CTC_BUILD_TESTS)
+  enable_testing()
   add_subdirectory(tests)
 endif()
 
-if(CTC_BUILD_EXAMPLES)
-  add_subdirectory(examples)
+# What find_package(ctc) and pkg-config read.
+set(CTC_CMAKE_DIR ${CMAKE_INSTALL_LIBDIR}/cmake/ctc)
+configure_package_config_file(cmake/ctc-config.cmake.in ctc-config.cmake INSTALL_DESTINATION ${CTC_CMAKE_DIR})
+write_basic_package_version_file(ctc-config-version.cmake COMPATIBILITY SameMinorVersion ARCH_INDEPENDENT)
+install(FILES ${PROJECT_BINARY_DIR}/ctc-config.cmake ${PROJECT_BINARY_DIR}/ctc-config-version.cmake
+        DESTINATION ${CTC_CMAKE_DIR})
+install(EXPORT ctc-targets NAMESPACE ctc:: DESTINATION ${CTC_CMAKE_DIR})
+configure_file(cmake/ctc.pc.in ctc.pc @ONLY)
+install(FILES ${PROJECT_BINARY_DIR}/ctc.pc DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DOCDIR})
+
+# cpack -G DEB, RPM, TGZ or ZIP makes a package from a build folder. It has only
+# text in it, which is the same for every system and processor.
+if(CTC_IS_TOP)
+  set(CPACK_PACKAGE_FILE_NAME ${PROJECT_NAME}-${PROJECT_VERSION})
+  set(CPACK_PACKAGE_CONTACT "${PROJECT_HOMEPAGE_URL}/issues")
+  set(CPACK_DEBIAN_PACKAGE_NAME libctc-dev)
+  set(CPACK_DEBIAN_PACKAGE_ARCHITECTURE all)
+  set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
+  set(CPACK_RPM_PACKAGE_NAME libctc-devel)
+  set(CPACK_RPM_PACKAGE_ARCHITECTURE noarch)
+  include(CPack)
 endif()
-
-if (NOT CTC_BUILD_PACKAGE)
-  return()
-endif()
-
-list(APPEND source-generators TBZ2 TGZ TXZ ZIP)
-
-if (CTC_BUILD_PACKAGE_DEB)
-  list(APPEND binary-generators "DEB")
-endif()
-
-if (CTC_BUILD_PACKAGE_RPM)
-  list(APPEND binary-generators "RPM")
-endif()
-
-set(CPACK_SOURCE_GENERATOR ${source-generators})
-set(CPACK_GENERATOR ${binary-generators})
-
-set(CPACK_PACKAGE_FILE_NAME "${PROJECT_NAME}-${PROJECT_VERSION}")
-set(CPACK_SOURCE_PACKAGE_FILE_NAME "${CPACK_PACKAGE_FILE_NAME}")
-
-set(CPACK_DEBIAN_PACKAGE_MAINTAINER "Alexios Angel")
-set(CPACK_DEBIAN_PACKAGE_DESCRIPTION "${PROJECT_DESCRIPTION}")
-set(CPACK_DEBIAN_PACKAGE_NAME "lib${PROJECT_NAME}-dev")
-
-set(CPACK_RPM_PACKAGE_NAME "lib${PROJECT_NAME}-devel")
-
-set(PKG_CONFIG_FILE_NAME "${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}.pc")
-configure_file("${CMAKE_CURRENT_SOURCE_DIR}/packaging/pkgconfig.pc.in" "${PKG_CONFIG_FILE_NAME}" @ONLY)
-install(FILES "${PKG_CONFIG_FILE_NAME}"
-	DESTINATION "${CMAKE_INSTALL_LIBDIR}/pkgconfig"
-)
-
-list(APPEND CPACK_SOURCE_IGNORE_FILES /.git/ /build/ .gitignore .DS_Store)
-
-include(CPack)
