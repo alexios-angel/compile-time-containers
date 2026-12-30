@@ -22,11 +22,15 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
-#ifndef CTC__HPP
-#define CTC__HPP
+#ifndef CTC_HPP
+#define CTC_HPP
 
-#ifndef CTC__UTILITY__HPP
-#define CTC__UTILITY__HPP
+#ifndef CTC_ARRAY_HPP
+#define CTC_ARRAY_HPP
+
+// How two containers are compared: element by element.
+#ifndef CTC_COMPARE_HPP
+#define CTC_COMPARE_HPP
 
 // What ctc takes from the standard library and from the compiler. All other
 // headers of ctc include this one and nothing from outside.
@@ -234,43 +238,386 @@ inline void operator delete(void *, ctc::detail::here) noexcept {}
 
 #endif
 
+namespace ctc::detail {
+
+/// Whether two rows of elements are the same.
+template <class A, class B>
+constexpr bool same_elements(A a, B b, size_t count) {
+  for (; count > 0; --count) {
+    if (!(*a == *b)) {
+      return false;
+    }
+    ++a;
+    ++b;
+  }
+  return true;
+}
+template <class T>
+constexpr bool same_bytes(const T *a, const T *b, size_t count) {
+  if (compares_as_bytes<T> && !__builtin_is_constant_evaluated()) {
+    return __builtin_memcmp(a, b, count * sizeof(T)) == 0;
+  }
+  return same_elements(a, b, count);
+}
+
+template <class A, class B> constexpr bool equal(const A &a, const B &b) {
+  if (a.size() != b.size()) {
+    return false;
+  }
+  if constexpr (is_same<decltype(a.begin()), decltype(b.begin())> &&
+                is_pointer<decltype(a.begin())>) {
+    return same_bytes(a.begin(), b.begin(), a.size());
+  } else {
+    return same_elements(a.begin(), b.begin(), a.size());
+  }
+}
+
+template <class A, class B> constexpr bool less_than(const A &a, const B &b) {
+  auto other = b.begin();
+  const auto upto = b.end();
+  for (const auto &element : a) {
+    if (other == upto || *other < element) {
+      return false;
+    }
+    if (element < *other) {
+      return true;
+    }
+    ++other;
+  }
+  return other != upto;
+}
+
+#if CTC_STANDARD >= 202002L
+/// The elements decide what the result is, and <compare> has to be included for
+/// it, as for every <=>.
+template <class A, class B>
+constexpr auto three_way(const A &a, const B &b)
+    -> decltype(*a.begin() <=> *b.begin()) {
+  using number =
+      choose<sizeof(A) != 0, int,
+             A>; // an int that the compiler doesn't look at before this is used
+  auto other = b.begin();
+  const auto upto = b.end();
+  for (const auto &element : a) {
+    if (other == upto) {
+      return number(1) <=> number(0);
+    }
+    if (const auto order = element <=> *other; order != 0) {
+      return order;
+    }
+    ++other;
+  }
+  return number(other == upto) <=> number(1);
+}
+#endif
+
+} // namespace ctc::detail
+
+#endif
+// The parts of iterators: the operators that follow from others, and iterators
+// that go backwards.
+#ifndef CTC_ITERATOR_HPP
+#define CTC_ITERATOR_HPP
+
+
 namespace ctc {
 
 namespace detail {
 
-// binary search over the sorted containers' storage. KeyOf projects an
-// element to its key (identity for sets, .first for maps).
-template <typename Compare, typename Node, typename K, typename KeyOf>
-constexpr size_t lower_bound_index(const Node * data, size_t size, const K & key, const KeyOf & key_of) noexcept {
-	size_t low{0};
-	size_t high{size};
-	while (low < high) {
-		const size_t mid = low + (high - low) / 2;
-		if (Compare{}(key_of(data[mid]), key)) {
-			low = mid + 1;
-		} else {
-			high = mid;
-		}
-	}
-	return low;
-}
+// std works out the category of an iterator from what it can do, but only since
+// C++20. Before, it has to be told.
+#if CTC_STANDARD >= 202002L
+struct one_way {};
+struct counted_way {};
+struct two_ways {};
+struct any_way {};
+#else
+struct one_way {
+  using iterator_category = std::forward_iterator_tag;
+};
+struct counted_way : one_way {};
+struct two_ways {
+  using iterator_category = std::bidirectional_iterator_tag;
+};
+struct any_way {
+  using iterator_category = std::random_access_iterator_tag;
+};
+#endif
 
-template <typename Compare, typename Node, typename K, typename KeyOf>
-constexpr size_t upper_bound_index(const Node * data, size_t size, const K & key, const KeyOf & key_of) noexcept {
-	size_t low{0};
-	size_t high{size};
-	while (low < high) {
-		const size_t mid = low + (high - low) / 2;
-		if (!Compare{}(key, key_of(data[mid]))) {
-			low = mid + 1;
-		} else {
-			high = mid;
-		}
-	}
-	return low;
-}
+/// The other operators of an iterator that has ++, -- and ==.
+template <class Self, class Category = two_ways> struct steps : Category {
+  friend constexpr Self operator++(Self &it, int) {
+    Self before = it;
+    ++it;
+    return before;
+  }
+  friend constexpr Self operator--(Self &it, int) {
+    Self before = it;
+    --it;
+    return before;
+  }
+  friend constexpr bool operator!=(const Self &a, const Self &b) {
+    return !(a == b);
+  }
+};
+
+/// The other operators of an iterator that has +=, * and the distance to
+/// another one as well.
+template <class Self> struct jumps : steps<Self, any_way> {
+  friend constexpr Self &operator-=(Self &it, ptrdiff_t by) {
+    return it += -by;
+  }
+  friend constexpr Self operator+(Self it, ptrdiff_t by) { return it += by; }
+  friend constexpr Self operator+(ptrdiff_t by, Self it) { return it += by; }
+  friend constexpr Self operator-(Self it, ptrdiff_t by) { return it += -by; }
+  friend constexpr bool operator<(const Self &a, const Self &b) {
+    return a - b < 0;
+  }
+  friend constexpr bool operator>(const Self &a, const Self &b) {
+    return a - b > 0;
+  }
+  friend constexpr bool operator<=(const Self &a, const Self &b) {
+    return a - b <= 0;
+  }
+  friend constexpr bool operator>=(const Self &a, const Self &b) {
+    return a - b >= 0;
+  }
+  constexpr decltype(auto) operator[](ptrdiff_t by) const {
+    return *(static_cast<const Self &>(*this) + by);
+  }
+};
+
+template <class It, class = void> inline constexpr bool can_jump = false;
+template <class It>
+inline constexpr bool can_jump<It, decltype(void(some<It &>() += 1))> = true;
+
+template <class It> struct value_behind {
+  using type = typename It::value_type;
+  using pointer = typename It::pointer;
+};
+template <class T> struct value_behind<T *> {
+  using type = typename without_const<T>::type;
+  using pointer = T *;
+};
 
 } // namespace detail
+
+/// Goes the other way as the iterator that it is made from, and stands in front
+/// of its element.
+CTC_EXPORT template <class It>
+struct reverse_iterator
+    : detail::choose<detail::can_jump<It>, detail::jumps<reverse_iterator<It>>,
+                     detail::steps<reverse_iterator<It>>> {
+  using iterator_type = It;
+  using value_type = typename detail::value_behind<It>::type;
+  using difference_type = detail::ptrdiff_t;
+  using reference = decltype(*detail::some<const It &>());
+  using pointer = typename detail::value_behind<It>::pointer;
+
+  It current{};
+
+  constexpr reverse_iterator() = default;
+  constexpr explicit reverse_iterator(It it) : current(it) {}
+  template <class Other,
+            class = detail::when<__is_constructible(It, const Other &) &&
+                                 !detail::is_same<It, Other>>>
+  constexpr reverse_iterator(const reverse_iterator<Other> &other)
+      : current(other.current) {}
+
+  constexpr It base() const { return current; }
+  constexpr reference operator*() const {
+    It it = current;
+    return *--it;
+  }
+  constexpr pointer operator->() const {
+    It it = current;
+    --it;
+    if constexpr (detail::is_same<It, pointer>) {
+      return it;
+    } else {
+      return it.operator->();
+    }
+  }
+  constexpr reverse_iterator &operator++() {
+    --current;
+    return *this;
+  }
+  constexpr reverse_iterator &operator--() {
+    ++current;
+    return *this;
+  }
+  template <class I = It>
+  constexpr auto operator+=(difference_type by)
+      -> decltype(detail::some<I &>() += by, *this) {
+    current += -by;
+    return *this;
+  }
+  friend constexpr bool operator==(const reverse_iterator &a,
+                                   const reverse_iterator &b) {
+    return a.current == b.current;
+  }
+  friend constexpr auto operator-(const reverse_iterator &a,
+                                  const reverse_iterator &b) {
+    return b.current - a.current;
+  }
+};
+
+} // namespace ctc
+
+#endif
+
+namespace ctc {
+
+namespace detail {
+template <class T, size_t N> struct array_memory {
+  using type = T[N];
+};
+template <class T> struct array_memory<T, 0> {
+  struct type {};
+};
+} // namespace detail
+
+/// std::array, which is a template argument if its elements can be some. It has
+/// no base and no constructor, so that it is made with braces: ctc::array<int,
+/// 3>{1, 2, 3}.
+CTC_EXPORT template <class T, size_t N> struct array {
+  using value_type = T;
+  using size_type = size_t;
+  using difference_type = detail::ptrdiff_t;
+  using reference = T &;
+  using const_reference = const T &;
+  using pointer = T *;
+  using const_pointer = const T *;
+  using iterator = T *;
+  using const_iterator = const T *;
+  using reverse_iterator = ctc::reverse_iterator<T *>;
+  using const_reverse_iterator = ctc::reverse_iterator<const T *>;
+
+  typename detail::array_memory<T, N>::type content{};
+
+  static constexpr size_t size() noexcept { return N; }
+  static constexpr size_t max_size() noexcept { return N; }
+  [[nodiscard]] static constexpr bool empty() noexcept { return N == 0; }
+  constexpr T *data() noexcept {
+    if constexpr (N == 0) {
+      return nullptr;
+    } else {
+      return content;
+    }
+  }
+  constexpr const T *data() const noexcept {
+    if constexpr (N == 0) {
+      return nullptr;
+    } else {
+      return content;
+    }
+  }
+  constexpr T *begin() noexcept { return data(); }
+  constexpr const T *begin() const noexcept { return data(); }
+  constexpr T *end() noexcept { return data() + N; }
+  constexpr const T *end() const noexcept { return data() + N; }
+  constexpr const T *cbegin() const noexcept { return begin(); }
+  constexpr const T *cend() const noexcept { return end(); }
+  constexpr reverse_iterator rbegin() noexcept {
+    return reverse_iterator(end());
+  }
+  constexpr const_reverse_iterator rbegin() const noexcept {
+    return const_reverse_iterator(end());
+  }
+  constexpr reverse_iterator rend() noexcept {
+    return reverse_iterator(begin());
+  }
+  constexpr const_reverse_iterator rend() const noexcept {
+    return const_reverse_iterator(begin());
+  }
+  constexpr const_reverse_iterator crbegin() const noexcept { return rbegin(); }
+  constexpr const_reverse_iterator crend() const noexcept { return rend(); }
+
+  constexpr T &operator[](size_t index) {
+    CTC_REQUIRE(index < N, "ctc: there is no element with this index");
+    return data()[index];
+  }
+  constexpr const T &operator[](size_t index) const {
+    CTC_REQUIRE(index < N, "ctc: there is no element with this index");
+    return data()[index];
+  }
+  constexpr T &at(size_t index) { return (*this)[index]; }
+  constexpr const T &at(size_t index) const { return (*this)[index]; }
+  constexpr T &front() { return (*this)[0]; }
+  constexpr const T &front() const { return (*this)[0]; }
+  constexpr T &back() { return (*this)[N - 1]; }
+  constexpr const T &back() const { return (*this)[N - 1]; }
+
+  constexpr void fill(const T &value) {
+    for (T &element : *this) {
+      element = value;
+    }
+  }
+  constexpr void swap(array &other) { detail::exchange(*this, other); }
+  friend constexpr void swap(array &a, array &b) { a.swap(b); }
+};
+
+template <class T, class... More>
+array(T, More...) -> array<T, 1 + sizeof...(More)>;
+
+CTC_EXPORT template <size_t I, class T, size_t N>
+constexpr T &get(array<T, N> &from) {
+  return from[I];
+}
+CTC_EXPORT template <size_t I, class T, size_t N>
+constexpr const T &get(const array<T, N> &from) {
+  return from[I];
+}
+
+/// An array from one of the language.
+CTC_EXPORT template <class T, size_t N>
+constexpr array<detail::bare<T>, N> to_array(T (&from)[N]) {
+  array<detail::bare<T>, N> made{};
+  for (size_t i = 0; i < N; ++i) {
+    made.content[i] = from[i];
+  }
+  return made;
+}
+CTC_EXPORT template <class T, size_t N>
+constexpr array<detail::bare<T>, N> to_array(T (&&from)[N]) {
+  array<detail::bare<T>, N> made{};
+  for (size_t i = 0; i < N; ++i) {
+    made.content[i] = static_cast<T &&>(from[i]);
+  }
+  return made;
+}
+
+CTC_EXPORT template <class T, size_t N>
+constexpr bool operator==(const array<T, N> &a, const array<T, N> &b) {
+  return detail::equal(a, b);
+}
+CTC_EXPORT template <class T, size_t N>
+constexpr bool operator!=(const array<T, N> &a, const array<T, N> &b) {
+  return !(a == b);
+}
+CTC_EXPORT template <class T, size_t N>
+constexpr bool operator<(const array<T, N> &a, const array<T, N> &b) {
+  return detail::less_than(a, b);
+}
+CTC_EXPORT template <class T, size_t N>
+constexpr bool operator>(const array<T, N> &a, const array<T, N> &b) {
+  return b < a;
+}
+CTC_EXPORT template <class T, size_t N>
+constexpr bool operator<=(const array<T, N> &a, const array<T, N> &b) {
+  return !(b < a);
+}
+CTC_EXPORT template <class T, size_t N>
+constexpr bool operator>=(const array<T, N> &a, const array<T, N> &b) {
+  return !(a < b);
+}
+#if CTC_STANDARD >= 202002L
+CTC_EXPORT template <class T, size_t N>
+constexpr auto operator<=>(const array<T, N> &a, const array<T, N> &b)
+    -> decltype(detail::three_way(a, b)) {
+  return detail::three_way(a, b);
+}
+#endif
 
 } // namespace ctc
 
@@ -499,8 +846,26 @@ cfunction(F)
 } // namespace ctc
 
 #endif
-#ifndef CTC_PAIR_HPP
-#define CTC_PAIR_HPP
+#ifndef CTC_DEQUE_HPP
+#define CTC_DEQUE_HPP
+
+// Elements side by side: what vector, inplace_vector, string and deque are made
+// of.
+#ifndef CTC_ROW_HPP
+#define CTC_ROW_HPP
+
+// What the containers share whose elements stay in the order in which they were
+// put.
+#ifndef CTC_SEQUENCE_HPP
+#define CTC_SEQUENCE_HPP
+
+// What all containers have, written once: the names of their types, the members
+// and functions that follow from others, and the comparisons.
+//
+// Members that end with an underscore belong to ctc itself. They are public,
+// because only a class without private members can be a template argument.
+#ifndef CTC_CONTAINER_HPP
+#define CTC_CONTAINER_HPP
 
 // How a container keeps elements inside itself: places for them, and what it
 // takes to fill, move and empty those. It works alike while compiling and at
@@ -856,364 +1221,6 @@ template <class Core, class T>
 using owned = choose<spare_of<T> != spare::nothing, Core, owner<Core>>;
 
 } // namespace ctc::detail
-
-#endif
-
-namespace ctc {
-
-namespace detail {
-template <class T> inline constexpr bool is_reference = false;
-template <class T> inline constexpr bool is_reference<T &> = true;
-} // namespace detail
-
-/// std::pair as an aggregate, so that it can be a template argument and be
-/// taken apart without <tuple>.
-CTC_EXPORT template <class First, class Second> struct pair {
-  using first_type = First;
-  using second_type = Second;
-
-  First first{};
-  Second second{};
-
-  /// To a pair of other types. A pair of references would be left alone with
-  /// them when this one dies.
-  template <class A, class B,
-            class = detail::when<
-                !detail::is_reference<A> && !detail::is_reference<B> &&
-                !(detail::is_same<A, First> && detail::is_same<B, Second>) &&
-                __is_constructible(A, const First &) &&
-                __is_constructible(B, const Second &)>>
-  constexpr operator pair<A, B>() const {
-    return {static_cast<A>(first), static_cast<B>(second)};
-  }
-
-  constexpr void swap(pair &other) { detail::exchange(*this, other); }
-  friend constexpr void swap(pair &a, pair &b) { a.swap(b); }
-};
-
-template <class First, class Second> pair(First, Second) -> pair<First, Second>;
-
-CTC_EXPORT template <class First, class Second>
-constexpr pair<First, Second> make_pair(First first, Second second) {
-  return {static_cast<First &&>(first), static_cast<Second &&>(second)};
-}
-
-CTC_EXPORT template <size_t I, class First, class Second>
-constexpr auto &get(pair<First, Second> &from) {
-  static_assert(I < 2, "ctc: a pair has two parts");
-  if constexpr (I == 0) {
-    return from.first;
-  } else {
-    return from.second;
-  }
-}
-CTC_EXPORT template <size_t I, class First, class Second>
-constexpr const auto &get(const pair<First, Second> &from) {
-  static_assert(I < 2, "ctc: a pair has two parts");
-  if constexpr (I == 0) {
-    return from.first;
-  } else {
-    return from.second;
-  }
-}
-CTC_EXPORT template <class T, class First, class Second>
-constexpr T &get(pair<First, Second> &from) {
-  return get<detail::is_same<T, First> ? 0 : 1>(from);
-}
-CTC_EXPORT template <class T, class First, class Second>
-constexpr const T &get(const pair<First, Second> &from) {
-  return get<detail::is_same<T, First> ? 0 : 1>(from);
-}
-
-CTC_EXPORT template <class A, class B, class C, class D>
-constexpr bool operator==(const pair<A, B> &a, const pair<C, D> &b) {
-  return a.first == b.first && a.second == b.second;
-}
-CTC_EXPORT template <class A, class B, class C, class D>
-constexpr bool operator!=(const pair<A, B> &a, const pair<C, D> &b) {
-  return !(a == b);
-}
-CTC_EXPORT template <class A, class B, class C, class D>
-constexpr bool operator<(const pair<A, B> &a, const pair<C, D> &b) {
-  return a.first < b.first || (!(b.first < a.first) && a.second < b.second);
-}
-CTC_EXPORT template <class A, class B, class C, class D>
-constexpr bool operator>(const pair<A, B> &a, const pair<C, D> &b) {
-  return b < a;
-}
-CTC_EXPORT template <class A, class B, class C, class D>
-constexpr bool operator<=(const pair<A, B> &a, const pair<C, D> &b) {
-  return !(b < a);
-}
-CTC_EXPORT template <class A, class B, class C, class D>
-constexpr bool operator>=(const pair<A, B> &a, const pair<C, D> &b) {
-  return !(a < b);
-}
-#if CTC_STANDARD >= 202002L
-CTC_EXPORT template <class A, class B, class C, class D>
-constexpr auto operator<=>(const pair<A, B> &a, const pair<C, D> &b)
-    -> decltype(true ? a.first <=> b.first : a.second <=> b.second) {
-  if (const auto order = a.first <=> b.first; order != 0) {
-    return order;
-  }
-  return a.second <=> b.second;
-}
-#endif
-
-} // namespace ctc
-
-#endif
-#ifndef CTC_STRING_HPP
-#define CTC_STRING_HPP
-
-// Elements side by side: what vector, inplace_vector, string and deque are made
-// of.
-#ifndef CTC_ROW_HPP
-#define CTC_ROW_HPP
-
-// What the containers share whose elements stay in the order in which they were
-// put.
-#ifndef CTC_SEQUENCE_HPP
-#define CTC_SEQUENCE_HPP
-
-// What all containers have, written once: the names of their types, the members
-// and functions that follow from others, and the comparisons.
-//
-// Members that end with an underscore belong to ctc itself. They are public,
-// because only a class without private members can be a template argument.
-#ifndef CTC_CONTAINER_HPP
-#define CTC_CONTAINER_HPP
-
-// How two containers are compared: element by element.
-#ifndef CTC_COMPARE_HPP
-#define CTC_COMPARE_HPP
-
-
-namespace ctc::detail {
-
-/// Whether two rows of elements are the same.
-template <class A, class B>
-constexpr bool same_elements(A a, B b, size_t count) {
-  for (; count > 0; --count) {
-    if (!(*a == *b)) {
-      return false;
-    }
-    ++a;
-    ++b;
-  }
-  return true;
-}
-template <class T>
-constexpr bool same_bytes(const T *a, const T *b, size_t count) {
-  if (compares_as_bytes<T> && !__builtin_is_constant_evaluated()) {
-    return __builtin_memcmp(a, b, count * sizeof(T)) == 0;
-  }
-  return same_elements(a, b, count);
-}
-
-template <class A, class B> constexpr bool equal(const A &a, const B &b) {
-  if (a.size() != b.size()) {
-    return false;
-  }
-  if constexpr (is_same<decltype(a.begin()), decltype(b.begin())> &&
-                is_pointer<decltype(a.begin())>) {
-    return same_bytes(a.begin(), b.begin(), a.size());
-  } else {
-    return same_elements(a.begin(), b.begin(), a.size());
-  }
-}
-
-template <class A, class B> constexpr bool less_than(const A &a, const B &b) {
-  auto other = b.begin();
-  const auto upto = b.end();
-  for (const auto &element : a) {
-    if (other == upto || *other < element) {
-      return false;
-    }
-    if (element < *other) {
-      return true;
-    }
-    ++other;
-  }
-  return other != upto;
-}
-
-#if CTC_STANDARD >= 202002L
-/// The elements decide what the result is, and <compare> has to be included for
-/// it, as for every <=>.
-template <class A, class B>
-constexpr auto three_way(const A &a, const B &b)
-    -> decltype(*a.begin() <=> *b.begin()) {
-  using number =
-      choose<sizeof(A) != 0, int,
-             A>; // an int that the compiler doesn't look at before this is used
-  auto other = b.begin();
-  const auto upto = b.end();
-  for (const auto &element : a) {
-    if (other == upto) {
-      return number(1) <=> number(0);
-    }
-    if (const auto order = element <=> *other; order != 0) {
-      return order;
-    }
-    ++other;
-  }
-  return number(other == upto) <=> number(1);
-}
-#endif
-
-} // namespace ctc::detail
-
-#endif
-// The parts of iterators: the operators that follow from others, and iterators
-// that go backwards.
-#ifndef CTC_ITERATOR_HPP
-#define CTC_ITERATOR_HPP
-
-
-namespace ctc {
-
-namespace detail {
-
-// std works out the category of an iterator from what it can do, but only since
-// C++20. Before, it has to be told.
-#if CTC_STANDARD >= 202002L
-struct one_way {};
-struct counted_way {};
-struct two_ways {};
-struct any_way {};
-#else
-struct one_way {
-  using iterator_category = std::forward_iterator_tag;
-};
-struct counted_way : one_way {};
-struct two_ways {
-  using iterator_category = std::bidirectional_iterator_tag;
-};
-struct any_way {
-  using iterator_category = std::random_access_iterator_tag;
-};
-#endif
-
-/// The other operators of an iterator that has ++, -- and ==.
-template <class Self, class Category = two_ways> struct steps : Category {
-  friend constexpr Self operator++(Self &it, int) {
-    Self before = it;
-    ++it;
-    return before;
-  }
-  friend constexpr Self operator--(Self &it, int) {
-    Self before = it;
-    --it;
-    return before;
-  }
-  friend constexpr bool operator!=(const Self &a, const Self &b) {
-    return !(a == b);
-  }
-};
-
-/// The other operators of an iterator that has +=, * and the distance to
-/// another one as well.
-template <class Self> struct jumps : steps<Self, any_way> {
-  friend constexpr Self &operator-=(Self &it, ptrdiff_t by) {
-    return it += -by;
-  }
-  friend constexpr Self operator+(Self it, ptrdiff_t by) { return it += by; }
-  friend constexpr Self operator+(ptrdiff_t by, Self it) { return it += by; }
-  friend constexpr Self operator-(Self it, ptrdiff_t by) { return it += -by; }
-  friend constexpr bool operator<(const Self &a, const Self &b) {
-    return a - b < 0;
-  }
-  friend constexpr bool operator>(const Self &a, const Self &b) {
-    return a - b > 0;
-  }
-  friend constexpr bool operator<=(const Self &a, const Self &b) {
-    return a - b <= 0;
-  }
-  friend constexpr bool operator>=(const Self &a, const Self &b) {
-    return a - b >= 0;
-  }
-  constexpr decltype(auto) operator[](ptrdiff_t by) const {
-    return *(static_cast<const Self &>(*this) + by);
-  }
-};
-
-template <class It, class = void> inline constexpr bool can_jump = false;
-template <class It>
-inline constexpr bool can_jump<It, decltype(void(some<It &>() += 1))> = true;
-
-template <class It> struct value_behind {
-  using type = typename It::value_type;
-  using pointer = typename It::pointer;
-};
-template <class T> struct value_behind<T *> {
-  using type = typename without_const<T>::type;
-  using pointer = T *;
-};
-
-} // namespace detail
-
-/// Goes the other way as the iterator that it is made from, and stands in front
-/// of its element.
-CTC_EXPORT template <class It>
-struct reverse_iterator
-    : detail::choose<detail::can_jump<It>, detail::jumps<reverse_iterator<It>>,
-                     detail::steps<reverse_iterator<It>>> {
-  using iterator_type = It;
-  using value_type = typename detail::value_behind<It>::type;
-  using difference_type = detail::ptrdiff_t;
-  using reference = decltype(*detail::some<const It &>());
-  using pointer = typename detail::value_behind<It>::pointer;
-
-  It current{};
-
-  constexpr reverse_iterator() = default;
-  constexpr explicit reverse_iterator(It it) : current(it) {}
-  template <class Other,
-            class = detail::when<__is_constructible(It, const Other &) &&
-                                 !detail::is_same<It, Other>>>
-  constexpr reverse_iterator(const reverse_iterator<Other> &other)
-      : current(other.current) {}
-
-  constexpr It base() const { return current; }
-  constexpr reference operator*() const {
-    It it = current;
-    return *--it;
-  }
-  constexpr pointer operator->() const {
-    It it = current;
-    --it;
-    if constexpr (detail::is_same<It, pointer>) {
-      return it;
-    } else {
-      return it.operator->();
-    }
-  }
-  constexpr reverse_iterator &operator++() {
-    --current;
-    return *this;
-  }
-  constexpr reverse_iterator &operator--() {
-    ++current;
-    return *this;
-  }
-  template <class I = It>
-  constexpr auto operator+=(difference_type by)
-      -> decltype(detail::some<I &>() += by, *this) {
-    current += -by;
-    return *this;
-  }
-  friend constexpr bool operator==(const reverse_iterator &a,
-                                   const reverse_iterator &b) {
-    return a.current == b.current;
-  }
-  friend constexpr auto operator-(const reverse_iterator &a,
-                                  const reverse_iterator &b) {
-    return b.current - a.current;
-  }
-};
-
-} // namespace ctc
 
 #endif
 
@@ -1960,8 +1967,652 @@ struct row : row_base<Kind, Self, T, N, Shape>,
 } // namespace ctc::detail
 
 #endif
-#ifndef CTC_STRING_VIEW_HPP
-#define CTC_STRING_VIEW_HPP
+
+namespace ctc {
+
+namespace detail {
+struct deque_kind;
+template <class Self, class T, size_t N>
+using deque_base =
+    constructors<owned<row<deque_kind, Self, T, N, shape::ring>, T>>;
+} // namespace detail
+
+/// std::deque with room for N elements inside itself: a ring, in which both
+/// ends move.
+///
+/// While compiling, elements that push_front() adds make the others move, so
+/// that a deque is the same template argument whichever end its elements came
+/// from. One that gave away elements at its front is another one until
+/// ctc::shrunk().
+CTC_EXPORT template <class T, size_t N>
+struct deque : detail::deque_base<deque<T, N>, T, N> {
+  using base = detail::deque_base<deque<T, N>, T, N>;
+  using base::base;
+  using base::operator=;
+
+  deque() = default;
+  template <class... Arguments>
+  constexpr T &emplace_front(Arguments &&...arguments) {
+    CTC_REQUIRE(this->size_ < N, "ctc: the container is full");
+    // While compiling, the elements begin at the first place as long as nobody
+    // takes one from the front.
+    if (__builtin_is_constant_evaluated() && this->first_ == 0) {
+      return *this->emplace(this->begin(),
+                            static_cast<Arguments &&>(arguments)...);
+    }
+    const size_t place = this->wrapped_(this->first_ + N);
+    detail::put(this->places_.items, place,
+                static_cast<Arguments &&>(arguments)...);
+    this->first_ = place;
+    ++this->size_;
+    return this->places_.items[place];
+  }
+  constexpr void pop_front() {
+    CTC_REQUIRE(this->size_ > 0, "ctc: the container is empty");
+    this->cut_front_(1);
+  }
+  /// From a deque with another capacity.
+  template <size_t M, class = detail::when<(M != N)>>
+  constexpr explicit deque(const deque<T, M> &other)
+      : deque(other.begin(), other.end()) {}
+  /// A copy with another capacity.
+  template <size_t M> constexpr deque<T, M> with_capacity() const {
+    return {this->begin(), this->end()};
+  }
+};
+
+template <class T, class... More>
+deque(T, More...) -> deque<T, 1 + sizeof...(More)>;
+
+} // namespace ctc
+
+#endif
+#ifndef CTC_FORWARD_LIST_HPP
+#define CTC_FORWARD_LIST_HPP
+
+// Elements that know which one comes next: what list and forward_list are made
+// of. They stay in their places, so that iterators and references to them stay
+// valid.
+#ifndef CTC_LINKED_HPP
+#define CTC_LINKED_HPP
+
+// Chains of numbers: next[i] says which one follows i, and 0 ends a chain.
+// Elements are sorted by such a chain, because a number is moved faster than an
+// element.
+#ifndef CTC_CHAIN_HPP
+#define CTC_CHAIN_HPP
+
+
+namespace ctc::detail {
+
+/// The smallest type that has the numbers from 0 to N.
+template <size_t N>
+using number_upto =
+    choose<(N < 256), unsigned char,
+           choose<(N < 65536), unsigned short,
+                  choose<(N < 0xFFFFFFFF), unsigned int, size_t>>>;
+
+/// Makes one sorted chain of two, and gives its first number. Of two equal ones
+/// that of a comes first. next[0] isn't used by any chain, so that it can be
+/// where this one begins.
+template <class Number, size_t M, class Less>
+constexpr size_t merge_chains(Number (&next)[M], size_t a, size_t b,
+                              const Less &less) {
+  size_t last = 0;
+  while (a != 0 && b != 0) {
+    size_t &smaller = less(b, a) ? b : a;
+    next[last] = static_cast<Number>(smaller);
+    last = smaller;
+    smaller = next[smaller];
+  }
+  next[last] = static_cast<Number>(a + b); // one of them is 0
+  return next[0];
+}
+
+/// Sorts the next numbers of a chain, and gives the first one. What follows
+/// them is in rest afterwards.
+template <class Number, size_t M, class Less>
+constexpr size_t sort_chain(Number (&next)[M], size_t &rest, size_t count,
+                            const Less &less) {
+  if (count < 2) {
+    const size_t only = count == 0 ? 0 : rest;
+    rest = next[only];
+    next[only] = 0;
+    return only;
+  }
+  const size_t a = sort_chain(next, rest, count / 2, less),
+               b = sort_chain(next, rest, count - count / 2, less);
+  return merge_chains(next, a, b, less);
+}
+
+/// Corrects chains after a number that they don't have any more was taken out
+/// of the row of all numbers.
+template <class Number, size_t M>
+constexpr void close_gap(Number (&next)[M], size_t gone) {
+  for (Number &number : next) {
+    if (number > gone) {
+      --number;
+    }
+  }
+}
+
+/// Moves an element to a place in front of it.
+template <class Row>
+constexpr void move_element(Row &row, size_t to, size_t from) {
+  row.element_(to) =
+      static_cast<typename Row::value_type &&>(row.element_(from));
+}
+
+/// Puts the elements of a row in the order of a chain. The number of the first
+/// element is 1.
+template <class Row, class Number, size_t M>
+constexpr void arrange(Row &row, Number (&next)[M], size_t first) {
+  for (size_t at = 1; first != 0; ++at) {
+    while (first < at) {
+      first = next[first];
+    } // it had to make room, and this is where it went
+    const size_t following = next[first];
+    if (first != at) {
+      exchange(row.element_(at - 1), row.element_(first - 1));
+      next[first] = next[at];
+      next[at] = static_cast<Number>(first);
+    }
+    first = following;
+  }
+}
+
+} // namespace ctc::detail
+
+#endif
+
+namespace ctc::detail {
+
+/// An iterator that goes from link to link. The place 0 is in front of the
+/// first element and behind the last one. Only a forward_list has to tell these
+/// two apart, and so its before_begin() has a place that no element can have.
+template <class List, class T, class Category>
+struct link_iterator : steps<link_iterator<List, T, Category>, Category> {
+  using value_type = typename without_const<T>::type;
+  using difference_type = ptrdiff_t;
+  using reference = T &;
+  using pointer = T *;
+
+  List *list = nullptr;
+  size_t place = 0;
+
+  constexpr link_iterator() = default;
+  constexpr link_iterator(List *of, size_t at) : list(of), place(at) {}
+  template <class Other, class = when<is_same<const Other, List>>>
+  constexpr link_iterator(
+      const link_iterator<Other, value_type, Category> &other)
+      : list(other.list), place(other.place) {}
+
+  constexpr T &operator*() const { return list->item_(place); }
+  constexpr T *operator->() const { return __builtin_addressof(**this); }
+  constexpr link_iterator &operator++() {
+    place = list->next_[!is_same<Category, one_way> || place <= List::capacity()
+                            ? place
+                            : 0];
+    return *this;
+  }
+  template <class C = Category, class = when<is_same<C, two_ways>>>
+  constexpr link_iterator &operator--() {
+    place = list->prev_[place];
+    return *this;
+  }
+  friend constexpr bool operator==(const link_iterator &a,
+                                   const link_iterator &b) {
+    return a.place == b.place;
+  }
+  /// The unordered containers had these two when they were made otherwise. They
+  /// walk.
+  template <class C = Category, class = when<is_same<C, counted_way>>>
+  constexpr T &operator[](size_t steps) const {
+    link_iterator it = *this;
+    for (; steps > 0; --steps) {
+      ++it;
+    }
+    return *it;
+  }
+  template <class C = Category, class = when<is_same<C, counted_way>>>
+  constexpr ptrdiff_t operator-(link_iterator from) const {
+    ptrdiff_t steps = 0;
+    for (; !(from == *this); ++from) {
+      ++steps;
+    }
+    return steps;
+  }
+};
+
+template <class Kind, class Self, class T, size_t N, class Way> struct linked;
+template <class Kind, class Self, class T, size_t N, class Way,
+          class It = link_iterator<linked<Kind, Self, T, N, Way>, T, Way>,
+          class ConstIt =
+              link_iterator<const linked<Kind, Self, T, N, Way>, const T, Way>>
+using linked_base = with_front<
+    choose<is_same<Way, two_ways>, sequence<Kind, Self, T, It, ConstIt>,
+           assignable<container<Kind, Self, T, It, ConstIt>, Self, T>>,
+    T>;
+
+/// N elements and their links. Places that became free are linked as well, and
+/// used again first.
+template <class Kind, class Self, class T, size_t N, class Way>
+struct linked : linked_base<Kind, Self, T, N, Way> {
+  using number = number_upto<N>;
+  using iterator = link_iterator<linked, T, Way>;
+  using const_iterator = link_iterator<const linked, const T, Way>;
+
+  size_t size_ = 0;
+  size_t used_ = 0; // no place behind this one was ever used
+  size_t free_ = 0; // the first one that is free again
+  number next_[N + 1]{};
+  number prev_[N + 1]{};
+  places<T, N> places_ = places<T, N>::make();
+
+  constexpr iterator begin() noexcept { return {this, next_[0]}; }
+  constexpr const_iterator begin() const noexcept { return {this, next_[0]}; }
+  constexpr iterator end() noexcept { return {this, 0}; }
+  constexpr const_iterator end() const noexcept { return {this, 0}; }
+  constexpr size_t size() const noexcept { return size_; }
+  [[nodiscard]] constexpr bool empty() const noexcept { return size_ == 0; }
+  static constexpr size_t capacity() noexcept { return N; }
+
+  constexpr T &front() { return item_(next_[0]); }
+  constexpr const T &front() const { return item_(next_[0]); }
+  template <class... Arguments>
+  constexpr T &emplace_front(Arguments &&...arguments) {
+    return item_(link_(next_[0], static_cast<Arguments &&>(arguments)...));
+  }
+  constexpr void pop_front() { unlink_(next_[0]); }
+  constexpr void clear() noexcept {
+    while (size_ > 0) {
+      unlink_(prev_[0]);
+    }
+    for (; __builtin_is_constant_evaluated() && used_ > 0; --used_) {
+      next_[used_] = 0;
+    }
+    used_ = 0;
+    free_ = 0;
+  }
+  constexpr void resize(size_t count) {
+    while (size_ > count) {
+      unlink_(prev_[0]);
+    }
+    append_(count - size_);
+  }
+  constexpr void resize(size_t count, const T &value) {
+    while (size_ > count) {
+      unlink_(prev_[0]);
+    }
+    append_(count - size_, value);
+  }
+
+  constexpr size_t remove(const T &value) {
+    const size_t before = size_;
+    size_t kept =
+        0; // the value may be in the list itself, and then it goes last
+    for (size_t at = next_[0]; at != 0;) {
+      const size_t next = next_[at];
+      if (__builtin_addressof(item_(at)) == __builtin_addressof(value)) {
+        kept = item_(at) == value ? at : 0;
+      } else if (item_(at) == value) {
+        unlink_(at);
+      }
+      at = next;
+    }
+    if (kept != 0) {
+      unlink_(kept);
+    }
+    return before - size_;
+  }
+  template <class Condition> constexpr size_t remove_if(Condition condition) {
+    const size_t before = size_;
+    erase_those_(condition);
+    return before - size_;
+  }
+  constexpr size_t unique() {
+    return unique([](const T &a, const T &b) { return a == b; });
+  }
+  template <class Same> constexpr size_t unique(Same same) {
+    const size_t before = size_;
+    for (size_t at = next_[0]; at != 0 && next_[at] != 0;) {
+      if (same(item_(at), item_(next_[at]))) {
+        unlink_(next_[at]);
+      } else {
+        at = next_[at];
+      }
+    }
+    return before - size_;
+  }
+  constexpr void merge(linked &other) { merge(other, less()); }
+  constexpr void merge(linked &&other) { merge(other, less()); }
+  template <class Compare>
+  constexpr void merge(linked &&other, Compare compare) {
+    merge(other, compare);
+  }
+  /// Takes the elements of another sorted list, so that this one stays sorted.
+  /// Elements live inside their list, so they move from one to the other here,
+  /// and iterators don't follow them.
+  template <class Compare>
+  constexpr void merge(linked &other, Compare compare) {
+    if (&other == this) {
+      return;
+    }
+    for (size_t at = next_[0]; other.size_ > 0; other.pop_front()) {
+      while (at != 0 && !compare(other.front(), item_(at))) {
+        at = next_[at];
+      }
+      link_(at, static_cast<T &&>(other.front()));
+    }
+  }
+  constexpr void sort() { sort(less()); }
+  template <class Compare> constexpr void sort(Compare compare) {
+    size_t rest = next_[0], at = 0;
+    next_[0] = static_cast<number>(
+        sort_chain(next_, rest, size_, [&](size_t a, size_t b) {
+          return compare(item_(a), item_(b));
+        }));
+    do {
+      prev_[next_[at]] = static_cast<number>(at);
+      at = next_[at];
+    } while (at != 0);
+  }
+  constexpr void reverse() noexcept {
+    size_t at = 0;
+    do {
+      const number next = next_[at];
+      next_[at] = prev_[at];
+      prev_[at] = next;
+      at = next;
+    } while (at != 0);
+  }
+
+  template <class Condition> constexpr void erase_those_(Condition &condition) {
+    for (size_t at = next_[0]; at != 0;) {
+      const size_t next = next_[at];
+      if (condition(item_(at))) {
+        unlink_(at);
+      }
+      at = next;
+    }
+  }
+  constexpr void take_(const linked &other) { take_all_<const T &>(other); }
+  constexpr void take_(linked &&other) {
+    take_all_<T &&>(other);
+    other.clear();
+  }
+  /// Every element gets the place that it had in the other list, because
+  /// buckets know them by their places.
+  template <class Element, class Other> constexpr void take_all_(Other &other) {
+    used_ = other.used_;
+    for (size_t at = other.next_[0]; at != 0; at = other.next_[at]) {
+      put(places_.items, at - 1, static_cast<Element>(other.item_(at)));
+      ++size_;
+      join_(prev_[0], at);
+      join_(at, 0);
+    }
+    free_ = other.free_;
+    for (size_t at = free_; at != 0; at = next_[at]) {
+      next_[at] = other.next_[at];
+    }
+  }
+
+  constexpr T &item_(size_t place) {
+    CTC_REQUIRE(place != 0, "ctc: there is no element here");
+    return places_.items[place - 1];
+  }
+  constexpr const T &item_(size_t place) const {
+    CTC_REQUIRE(place != 0, "ctc: there is no element here");
+    return places_.items[place - 1];
+  }
+  constexpr void join_(size_t first, size_t second) {
+    next_[first] = static_cast<number>(second);
+    prev_[second] = static_cast<number>(first);
+  }
+  /// Makes an element in front of another one.
+  template <class... Arguments>
+  constexpr size_t link_(size_t next, Arguments &&...arguments) {
+    CTC_REQUIRE(size_ < N, "ctc: the container is full");
+    const size_t place = free_ == 0 ? used_ + 1 : free_;
+    put(places_.items, place - 1, static_cast<Arguments &&>(arguments)...);
+    if (free_ == 0) {
+      used_ = place;
+    } else {
+      free_ = next_[place];
+    }
+    ++size_;
+    join_(prev_[next], place);
+    join_(place, next);
+    return place;
+  }
+  constexpr void unlink_(size_t place) {
+    CTC_REQUIRE(place != 0, "ctc: there is no element here");
+    join_(prev_[place], next_[place]);
+    vacate(places_.items, place - 1, place);
+    --size_;
+    prev_[place] = 0;
+    if (place == used_) {
+      next_[place] = 0;
+      --used_;
+    } else {
+      next_[place] = static_cast<number>(free_);
+      free_ = place;
+    }
+  }
+  /// Takes an element away, and the ones in the places behind it move up. No
+  /// place may be free before.
+  constexpr void close_(size_t place) {
+    join_(prev_[place], next_[place]);
+    slide(places_.items, place - 1, place, used_ - place);
+    slide(next_, place, place + 1, used_ - place);
+    slide(prev_, place, place + 1, used_ - place);
+    vacate(places_.items, used_ - 1, used_);
+    next_[used_] = 0;
+    prev_[used_] = 0;
+    close_gap(next_, place);
+    close_gap(prev_, place);
+    --used_;
+    --size_;
+  }
+  template <class... Arguments> constexpr void add_(Arguments &&...arguments) {
+    link_(0, static_cast<Arguments &&>(arguments)...);
+  }
+  template <class... Arguments>
+  constexpr void append_(size_t count, const Arguments &...arguments) {
+    for (; count > 0; --count) {
+      link_(0, arguments...);
+    }
+  }
+  template <class It, class = only_iterators<It>>
+  constexpr void append_(It from, It upto) {
+    insert_(0, from, upto);
+  }
+  /// Puts elements in front of another one, and gives the place of the first of
+  /// them.
+  template <class It> constexpr size_t insert_(size_t next, It from, It upto) {
+    const size_t before = prev_[next];
+    for (; from != upto; ++from) {
+      link_(next, *from);
+    }
+    return next_[before];
+  }
+  template <class Range>
+  constexpr size_t insert_range_(size_t next, Range &&range) {
+    const size_t before = prev_[next];
+    for (auto &&element : range) {
+      link_(next, static_cast<decltype(element) &&>(element));
+    }
+    return next_[before];
+  }
+  constexpr size_t insert_(size_t next, size_t count, const T &value) {
+    const size_t before = prev_[next];
+    for (; count > 0; --count) {
+      link_(next, value);
+    }
+    return next_[before];
+  }
+  /// Takes the elements from one place up to another one out of a list, which
+  /// may be this one, and puts them in front of the element at next.
+  constexpr void splice_(size_t next, linked &other, size_t from, size_t upto) {
+    if (from == upto || (&other == this && (next == from || next == upto))) {
+      return;
+    }
+    if (&other == this) {
+      const size_t last = prev_[upto];
+      join_(prev_[from], upto);
+      join_(prev_[next], from);
+      join_(last, next);
+      return;
+    }
+    while (from != upto) {
+      const size_t following = other.next_[from];
+      link_(next, static_cast<T &&>(other.item_(from)));
+      other.unlink_(from);
+      from = following;
+    }
+  }
+};
+
+} // namespace ctc::detail
+
+#endif
+
+namespace ctc {
+
+namespace detail {
+struct forward_list_kind;
+template <class Self, class T, size_t N>
+using forward_list_with_front =
+    constructors<owned<linked<forward_list_kind, Self, T, N, one_way>, T>>;
+} // namespace detail
+
+/// std::forward_list with room for N elements inside itself. It knows its size.
+///
+/// Two lists with the same elements are the same template argument if the same
+/// operations made them. ctc::shrunk() makes one that only depends on the
+/// elements.
+CTC_EXPORT template <class T, size_t N>
+struct forward_list
+    : detail::forward_list_with_front<forward_list<T, N>, T, N> {
+  using base = detail::forward_list_with_front<forward_list<T, N>, T, N>;
+  using base::base;
+  using typename base::const_iterator;
+  using typename base::iterator;
+  using base::operator=;
+
+  forward_list() = default;
+  /// From a list with another capacity.
+  template <size_t M, class = detail::when<(M != N)>>
+  constexpr explicit forward_list(const forward_list<T, M> &other)
+      : forward_list(other.begin(), other.end()) {}
+  /// A copy with another capacity.
+  template <size_t M> constexpr forward_list<T, M> with_capacity() const {
+    return {this->begin(), this->end()};
+  }
+
+  /// The place in front of the first element, behind which something can be
+  /// put.
+  constexpr iterator before_begin() noexcept { return {this, N + 1}; }
+  constexpr const_iterator before_begin() const noexcept {
+    return {this, N + 1};
+  }
+  constexpr const_iterator cbefore_begin() const noexcept {
+    return before_begin();
+  }
+
+  template <class... Arguments>
+  constexpr iterator emplace_after(const_iterator where,
+                                   Arguments &&...arguments) {
+    return {this, this->link_(behind(where),
+                              static_cast<Arguments &&>(arguments)...)};
+  }
+  constexpr iterator insert_after(const_iterator where, const T &value) {
+    return emplace_after(where, value);
+  }
+  constexpr iterator insert_after(const_iterator where, T &&value) {
+    return emplace_after(where, static_cast<T &&>(value));
+  }
+  constexpr iterator insert_after(const_iterator where, size_t count,
+                                  const T &value) {
+    const size_t next = behind(where);
+    this->insert_(next, count, value);
+    return count == 0 ? iterator(this, where.place)
+                      : iterator(this, this->prev_[next]);
+  }
+  template <class It, class = detail::only_iterators<It>>
+  constexpr iterator insert_after(const_iterator where, It from, It upto) {
+    const size_t next = behind(where), before = this->size_;
+    this->insert_(next, from, upto);
+    return before == this->size_ ? iterator(this, where.place)
+                                 : iterator(this, this->prev_[next]);
+  }
+  constexpr iterator insert_after(const_iterator where,
+                                  std::initializer_list<T> list) {
+    return insert_after(where, list.begin(), list.end());
+  }
+  template <class Range>
+  constexpr iterator insert_range_after(const_iterator where, Range &&range) {
+    const size_t next = behind(where), before = this->size_;
+    this->insert_range_(next, static_cast<Range &&>(range));
+    return before == this->size_ ? iterator(this, where.place)
+                                 : iterator(this, this->prev_[next]);
+  }
+  template <class Range> constexpr void prepend_range(Range &&range) {
+    this->insert_range_(this->next_[0], static_cast<Range &&>(range));
+  }
+  constexpr iterator erase_after(const_iterator where) {
+    this->unlink_(behind(where));
+    return {this, behind(where)};
+  }
+  constexpr iterator erase_after(const_iterator where, const_iterator upto) {
+    while (behind(where) != upto.place) {
+      this->unlink_(behind(where));
+    }
+    return {this, upto.place};
+  }
+
+  /// Moves elements from another list behind a place in this one. Elements live
+  /// inside their list, so iterators only follow them when both lists are the
+  /// same one.
+  constexpr void splice_after(const_iterator where, forward_list &other) {
+    splice_after(where, other, other.before_begin(), other.end());
+  }
+  constexpr void splice_after(const_iterator where, forward_list &&other) {
+    splice_after(where, other);
+  }
+  constexpr void splice_after(const_iterator where, forward_list &other,
+                              const_iterator before) {
+    const_iterator next = before;
+    ++next;
+    splice_after(where, other, before, ++next);
+  }
+  constexpr void splice_after(const_iterator where, forward_list &&other,
+                              const_iterator before) {
+    splice_after(where, other, before);
+  }
+  constexpr void splice_after(const_iterator where, forward_list &other,
+                              const_iterator before, const_iterator upto) {
+    this->splice_(behind(where), other, other.behind(before), upto.place);
+  }
+  constexpr void splice_after(const_iterator where, forward_list &&other,
+                              const_iterator before, const_iterator upto) {
+    splice_after(where, other, before, upto);
+  }
+
+private:
+  constexpr size_t behind(const_iterator where) const {
+    return this->next_[where.place > N ? 0 : where.place];
+  }
+};
+
+template <class T, class... More>
+forward_list(T, More...) -> forward_list<T, 1 + sizeof...(More)>;
+
+} // namespace ctc
+
+#endif
+#ifndef CTC_HASH_HPP
+#define CTC_HASH_HPP
 
 // What a text is: a pointer to letters with a terminator, or anything that has
 // data() and size().
@@ -2039,6 +2690,1213 @@ using only_sized_texts =
 } // namespace ctc::detail::texts
 
 #endif
+
+namespace ctc {
+
+namespace detail {
+
+using hash_number = unsigned long long;
+
+/// Spreads what is different in two numbers over all of their bits.
+constexpr hash_number mixed(hash_number a, hash_number b) noexcept {
+  a = (a ^ b) * 0x9E3779B97F4A7C15ULL;
+  return a ^ (a >> 32);
+}
+
+template <class CharT>
+constexpr hash_number letter_number(CharT unit) noexcept {
+  if constexpr (sizeof(CharT) == 1) {
+    return static_cast<unsigned char>(unit);
+  } else {
+    return static_cast<hash_number>(unit);
+  }
+}
+
+/// Eight bytes at a time, in a form that compilers turn into a single load.
+template <class CharT>
+constexpr hash_number hash_of_letters(const CharT *text,
+                                      size_t count) noexcept {
+  hash_number hash = count;
+  if constexpr (sizeof(CharT) == 1) {
+    for (; count >= 8; count -= 8, text += 8) {
+      hash = mixed(
+          hash,
+          letter_number(text[0]) | letter_number(text[1]) << 8 |
+              letter_number(text[2]) << 16 | letter_number(text[3]) << 24 |
+              letter_number(text[4]) << 32 | letter_number(text[5]) << 40 |
+              letter_number(text[6]) << 48 | letter_number(text[7]) << 56);
+    }
+    hash_number rest = 0;
+    for (; count > 0; --count) {
+      rest = rest << 8 | letter_number(text[count - 1]);
+    }
+    return mixed(hash, rest);
+  } else {
+    for (; count > 0; --count) {
+      hash = mixed(hash, letter_number(*text++));
+    }
+    return hash;
+  }
+}
+
+template <class Key>
+inline constexpr bool is_text_key =
+    __is_class(Key) && !is_same<texts::letter_of<Key>, void>;
+/// Whether ctc has a hash for a type. It has none for pointers, as the compiler
+/// doesn't know where they point to.
+template <class Key>
+inline constexpr bool is_hashable =
+    is_whole_number<Key> || __is_enum(Key) || is_text_key<Key>;
+template <class A, class B>
+inline constexpr bool is_hashable<pair<A, B>> =
+    is_hashable<A> && is_hashable<B>;
+
+} // namespace detail
+
+/// Hashes numbers, enums, texts and pairs of those. A key has the same hash
+/// while compiling and at run time.
+CTC_EXPORT struct hash {
+  using is_transparent = void;
+  template <class Key>
+  constexpr size_t operator()(const Key &key) const noexcept {
+    if constexpr (detail::is_whole_number<Key> || __is_enum(Key)) {
+      return static_cast<size_t>(
+          detail::mixed(static_cast<detail::hash_number>(key), 0));
+    } else if constexpr (detail::is_text_key<Key>) {
+      return static_cast<size_t>(
+          detail::hash_of_letters(key.data(), key.size()));
+    } else if constexpr (!detail::is_same<detail::texts::letter_of<Key>,
+                                          void>) {
+      return static_cast<size_t>(detail::hash_of_letters(
+          static_cast<const detail::texts::letter_of<Key> *>(key),
+          detail::texts::length_of<detail::texts::letter_of<Key>>(key)));
+    } else {
+      return static_cast<size_t>(
+          detail::mixed((*this)(key.first), (*this)(key.second)));
+    }
+  }
+};
+
+} // namespace ctc
+
+#endif
+#ifndef CTC_LIST_HPP
+#define CTC_LIST_HPP
+
+
+namespace ctc {
+
+namespace detail {
+struct list_kind;
+template <class Self, class T, size_t N>
+using list_with_ends =
+    constructors<owned<linked<list_kind, Self, T, N, two_ways>, T>>;
+} // namespace detail
+
+/// std::list with room for N elements inside itself.
+///
+/// Two lists with the same elements are the same template argument if the same
+/// operations made them. ctc::shrunk() makes one that only depends on the
+/// elements.
+CTC_EXPORT template <class T, size_t N>
+struct list : detail::list_with_ends<list<T, N>, T, N> {
+  using base = detail::list_with_ends<list<T, N>, T, N>;
+  using base::base;
+  using typename base::const_iterator;
+  using typename base::iterator;
+  using base::operator=;
+
+  list() = default;
+  /// From a list with another capacity.
+  template <size_t M, class = detail::when<(M != N)>>
+  constexpr explicit list(const list<T, M> &other)
+      : list(other.begin(), other.end()) {}
+  /// A copy with another capacity.
+  template <size_t M> constexpr list<T, M> with_capacity() const {
+    return {this->begin(), this->end()};
+  }
+
+  constexpr T &back() { return this->item_(this->prev_[0]); }
+  constexpr const T &back() const { return this->item_(this->prev_[0]); }
+  template <class... Arguments>
+  constexpr T &emplace_back(Arguments &&...arguments) {
+    return this->item_(this->link_(0, static_cast<Arguments &&>(arguments)...));
+  }
+  constexpr void pop_back() { this->unlink_(this->prev_[0]); }
+
+  template <class... Arguments>
+  constexpr iterator emplace(const_iterator where, Arguments &&...arguments) {
+    return {this,
+            this->link_(where.place, static_cast<Arguments &&>(arguments)...)};
+  }
+  using base::insert;
+  constexpr iterator insert(const_iterator where, size_t count,
+                            const T &value) {
+    return {this, this->insert_(where.place, count, value)};
+  }
+  template <class It, class = detail::only_iterators<It>>
+  constexpr iterator insert(const_iterator where, It from, It upto) {
+    return {this, this->insert_(where.place, from, upto)};
+  }
+  template <class Range>
+  constexpr iterator insert_range(const_iterator where, Range &&range) {
+    return {this,
+            this->insert_range_(where.place, static_cast<Range &&>(range))};
+  }
+  using base::erase;
+  constexpr iterator erase(const_iterator from, const_iterator upto) {
+    while (from != upto) {
+      this->unlink_((from++).place);
+    }
+    return {this, upto.place};
+  }
+
+  /// Moves elements from another list to a place in this one. Elements live
+  /// inside their list, so iterators only follow them when both lists are the
+  /// same one.
+  constexpr void splice(const_iterator where, list &other) {
+    splice(where, other, other.begin(), other.end());
+  }
+  constexpr void splice(const_iterator where, list &&other) {
+    splice(where, other);
+  }
+  constexpr void splice(const_iterator where, list &other, const_iterator one) {
+    const_iterator next = one;
+    splice(where, other, one, ++next);
+  }
+  constexpr void splice(const_iterator where, list &&other,
+                        const_iterator one) {
+    splice(where, other, one);
+  }
+  constexpr void splice(const_iterator where, list &other, const_iterator from,
+                        const_iterator upto) {
+    this->splice_(where.place, other, from.place, upto.place);
+  }
+  constexpr void splice(const_iterator where, list &&other, const_iterator from,
+                        const_iterator upto) {
+    splice(where, other, from, upto);
+  }
+};
+
+template <class T, class... More>
+list(T, More...) -> list<T, 1 + sizeof...(More)>;
+
+} // namespace ctc
+
+#endif
+#ifndef CTC_MAP_HPP
+#define CTC_MAP_HPP
+
+// Elements that are always sorted by their keys: what set, map and their
+// relatives are made of.
+#ifndef CTC_SORTED_HPP
+#define CTC_SORTED_HPP
+
+// What sorted and hashed containers share: everything that follows from finding
+// the place of a key.
+#ifndef CTC_KEYED_HPP
+#define CTC_KEYED_HPP
+
+// How a container keeps an order, a hash or an equality.
+#ifndef CTC_FUNCTION_OF_HPP
+#define CTC_FUNCTION_OF_HPP
+
+
+namespace ctc::detail {
+
+/// Keeps a function object, or makes a new one each time if it has nothing to
+/// keep.
+template <class Function, int Which = 0,
+          bool Keeps = !(__is_empty(Function) && __is_constructible(Function))>
+struct function_of {
+  function_of() = default;
+  constexpr function_of(const Function & /*all of them are alike*/) {}
+  static constexpr Function get_() { return Function(); }
+};
+template <class Function, int Which> struct function_of<Function, Which, true> {
+  Function function_;
+  constexpr function_of() : function_() {}
+  constexpr function_of(const Function &function) : function_(function) {}
+  constexpr const Function &get_() const { return function_; }
+};
+
+} // namespace ctc::detail
+
+#endif
+#ifndef CTC_PAIR_HPP
+#define CTC_PAIR_HPP
+
+
+namespace ctc {
+
+namespace detail {
+template <class T> inline constexpr bool is_reference = false;
+template <class T> inline constexpr bool is_reference<T &> = true;
+} // namespace detail
+
+/// std::pair as an aggregate, so that it can be a template argument and be
+/// taken apart without <tuple>.
+CTC_EXPORT template <class First, class Second> struct pair {
+  using first_type = First;
+  using second_type = Second;
+
+  First first{};
+  Second second{};
+
+  /// To a pair of other types. A pair of references would be left alone with
+  /// them when this one dies.
+  template <class A, class B,
+            class = detail::when<
+                !detail::is_reference<A> && !detail::is_reference<B> &&
+                !(detail::is_same<A, First> && detail::is_same<B, Second>) &&
+                __is_constructible(A, const First &) &&
+                __is_constructible(B, const Second &)>>
+  constexpr operator pair<A, B>() const {
+    return {static_cast<A>(first), static_cast<B>(second)};
+  }
+
+  constexpr void swap(pair &other) { detail::exchange(*this, other); }
+  friend constexpr void swap(pair &a, pair &b) { a.swap(b); }
+};
+
+template <class First, class Second> pair(First, Second) -> pair<First, Second>;
+
+CTC_EXPORT template <class First, class Second>
+constexpr pair<First, Second> make_pair(First first, Second second) {
+  return {static_cast<First &&>(first), static_cast<Second &&>(second)};
+}
+
+CTC_EXPORT template <size_t I, class First, class Second>
+constexpr auto &get(pair<First, Second> &from) {
+  static_assert(I < 2, "ctc: a pair has two parts");
+  if constexpr (I == 0) {
+    return from.first;
+  } else {
+    return from.second;
+  }
+}
+CTC_EXPORT template <size_t I, class First, class Second>
+constexpr const auto &get(const pair<First, Second> &from) {
+  static_assert(I < 2, "ctc: a pair has two parts");
+  if constexpr (I == 0) {
+    return from.first;
+  } else {
+    return from.second;
+  }
+}
+CTC_EXPORT template <class T, class First, class Second>
+constexpr T &get(pair<First, Second> &from) {
+  return get<detail::is_same<T, First> ? 0 : 1>(from);
+}
+CTC_EXPORT template <class T, class First, class Second>
+constexpr const T &get(const pair<First, Second> &from) {
+  return get<detail::is_same<T, First> ? 0 : 1>(from);
+}
+
+CTC_EXPORT template <class A, class B, class C, class D>
+constexpr bool operator==(const pair<A, B> &a, const pair<C, D> &b) {
+  return a.first == b.first && a.second == b.second;
+}
+CTC_EXPORT template <class A, class B, class C, class D>
+constexpr bool operator!=(const pair<A, B> &a, const pair<C, D> &b) {
+  return !(a == b);
+}
+CTC_EXPORT template <class A, class B, class C, class D>
+constexpr bool operator<(const pair<A, B> &a, const pair<C, D> &b) {
+  return a.first < b.first || (!(b.first < a.first) && a.second < b.second);
+}
+CTC_EXPORT template <class A, class B, class C, class D>
+constexpr bool operator>(const pair<A, B> &a, const pair<C, D> &b) {
+  return b < a;
+}
+CTC_EXPORT template <class A, class B, class C, class D>
+constexpr bool operator<=(const pair<A, B> &a, const pair<C, D> &b) {
+  return !(b < a);
+}
+CTC_EXPORT template <class A, class B, class C, class D>
+constexpr bool operator>=(const pair<A, B> &a, const pair<C, D> &b) {
+  return !(a < b);
+}
+#if CTC_STANDARD >= 202002L
+CTC_EXPORT template <class A, class B, class C, class D>
+constexpr auto operator<=>(const pair<A, B> &a, const pair<C, D> &b)
+    -> decltype(true ? a.first <=> b.first : a.second <=> b.second) {
+  if (const auto order = a.first <=> b.first; order != 0) {
+    return order;
+  }
+  return a.second <=> b.second;
+}
+#endif
+
+} // namespace ctc
+
+#endif
+#ifndef CTC_VECTOR_HPP
+#define CTC_VECTOR_HPP
+
+
+namespace ctc {
+
+namespace detail {
+struct vector_kind;
+template <class Self, class T, size_t N>
+using vector_base =
+    constructors<owned<row<vector_kind, Self, T, N, shape::line>, T>>;
+} // namespace detail
+
+/// std::vector with room for N elements inside itself.
+CTC_EXPORT template <class T, size_t N>
+struct vector : detail::vector_base<vector<T, N>, T, N> {
+  using base = detail::vector_base<vector<T, N>, T, N>;
+  using base::base;
+  using base::operator=;
+  vector() = default;
+  /// From a vector with another capacity.
+  template <size_t M, class = detail::when<(M != N)>>
+  constexpr explicit vector(const vector<T, M> &other)
+      : vector(other.begin(), other.end()) {}
+  /// A copy with another capacity.
+  template <size_t M> constexpr vector<T, M> with_capacity() const {
+    return {this->begin(), this->end()};
+  }
+};
+
+template <class T, class... More>
+vector(T, More...) -> vector<T, 1 + sizeof...(More)>;
+
+} // namespace ctc
+
+#endif
+
+namespace ctc::detail {
+
+/// Whether an order, a hash or an equality also takes other types than the key.
+template <class Function, class = void>
+inline constexpr bool is_transparent = false;
+template <class Function>
+inline constexpr bool is_transparent<
+    Function,
+    decltype(void(static_cast<typename Function::is_transparent *>(nullptr)))> =
+    true;
+
+/// The place of a key: where its element is, or where it would have to be.
+struct spot {
+  size_t at;
+  bool taken;
+  size_t hash = 0;
+};
+
+/// An element that was taken out of a container, and that another one can take.
+template <class Key, class T> struct node {
+  using value_type = T;
+  using key_type = Key;
+  vector<T, 1> element_;
+
+  constexpr node() = default;
+  constexpr explicit node(T &&element) {
+    element_.push_back(static_cast<T &&>(element));
+  }
+  [[nodiscard]] constexpr bool empty() const noexcept {
+    return element_.empty();
+  }
+  constexpr explicit operator bool() const noexcept {
+    return !element_.empty();
+  }
+  constexpr T &value() { return element_.front(); }
+  constexpr const T &value() const { return element_.front(); }
+  template <class Element = T> constexpr auto &key() {
+    return element_.front().first;
+  }
+  template <class Element = T> constexpr auto &mapped() {
+    return element_.front().second;
+  }
+};
+
+/// Several says whether elements with the same key are allowed. The elements of
+/// a set are their own keys.
+template <class Base, class Self, class Key, class T, bool Several>
+struct keyed : Base {
+  using key_type = Key;
+  using iterator = typename Base::iterator;
+  using const_iterator = typename Base::const_iterator;
+  using node_type = node<Key, T>;
+  using insertion = choose<Several, iterator, pair<iterator, bool>>;
+  struct insert_return_type {
+    iterator position;
+    bool inserted;
+    node_type node;
+  };
+  template <class K>
+  using only_keys = when<!__is_constructible(const_iterator, const K &)>;
+
+  static constexpr const Key &key_of_(const Key &key) noexcept { return key; }
+  template <class Element, class = when<!is_same<Element, Key>>>
+  static constexpr const Key &key_of_(const Element &element) noexcept {
+    return element.first;
+  }
+
+  constexpr insertion insert(const T &element) {
+    return put_(key_of_(element), element);
+  }
+  constexpr insertion insert(T &&element) {
+    return put_(key_of_(element), static_cast<T &&>(element));
+  }
+  constexpr iterator insert(const_iterator hint, const T &element) {
+    return put_near_(hint, key_of_(element), element);
+  }
+  constexpr iterator insert(const_iterator hint, T &&element) {
+    return put_near_(hint, key_of_(element), static_cast<T &&>(element));
+  }
+  template <class It, class = only_iterators<It>>
+  constexpr void insert(It from, It upto) {
+    this->me().template insert_many_<false>(from, upto);
+  }
+  constexpr void insert(std::initializer_list<T> list) {
+    insert(list.begin(), list.end());
+  }
+  template <class Range> constexpr void insert_range(Range &&range) {
+    for (auto &&element : range) {
+      emplace(static_cast<decltype(element) &&>(element));
+    }
+  }
+  template <class... Arguments>
+  constexpr insertion emplace(Arguments &&...arguments) {
+    T made = make<T>(static_cast<Arguments &&>(arguments)...);
+    return put_(key_of_(made), static_cast<T &&>(made));
+  }
+  template <class... Arguments>
+  constexpr iterator emplace_hint(const_iterator hint,
+                                  Arguments &&...arguments) {
+    T made = make<T>(static_cast<Arguments &&>(arguments)...);
+    return put_near_(hint, key_of_(made), static_cast<T &&>(made));
+  }
+  constexpr Self &operator=(std::initializer_list<T> list) {
+    this->me().clear();
+    insert(list);
+    return this->me();
+  }
+
+  constexpr iterator erase(const_iterator where) {
+    const_iterator next = where;
+    return this->me().erase(where, ++next);
+  }
+  template <class K = Key, class = only_keys<K>>
+  constexpr size_t erase(const K &key) {
+    const size_t before = this->me().size();
+    const auto found = this->me().equal_range(key);
+    this->me().erase(found.first, found.second);
+    return before - this->me().size();
+  }
+  template <class K = Key> constexpr bool contains(const K &key) const {
+    return this->me().find(key) != this->me().end();
+  }
+  template <class K = Key> constexpr size_t count(const K &key) const {
+    if constexpr (!Several) {
+      return contains(key);
+    }
+    const auto found = this->me().equal_range(key);
+    size_t number = 0;
+    for (auto it = found.first; it != found.second; ++it) {
+      ++number;
+    }
+    return number;
+  }
+
+  constexpr node_type extract(const_iterator where) {
+    node_type taken(static_cast<T &&>(this->me().changeable_(where)));
+    erase(where);
+    return taken;
+  }
+  template <class K = Key, class = only_keys<K>>
+  constexpr node_type extract(const K &key) {
+    const const_iterator found = this->me().find(key);
+    return found == this->me().cend() ? node_type() : extract(found);
+  }
+  constexpr choose<Several, iterator, insert_return_type>
+  insert(node_type &&from) {
+    if constexpr (Several) {
+      return from.empty() ? this->me().end()
+                          : insert(static_cast<T &&>(from.value()));
+    } else {
+      if (from.empty()) {
+        return {this->me().end(), false, node_type()};
+      }
+      const insertion made = insert(static_cast<T &&>(from.value()));
+      if (made.second) {
+        return {made.first, true, node_type()};
+      }
+      return {made.first, false, static_cast<node_type &&>(from)};
+    }
+  }
+  constexpr iterator insert(const_iterator hint, node_type &&from) {
+    return from.empty() ? this->me().end()
+                        : insert(hint, static_cast<T &&>(from.value()));
+  }
+  /// Takes all elements of another container that this one doesn't have
+  /// already.
+  template <class Other> constexpr void merge(Other &&other) {
+    for (auto it = other.cbegin(); it != other.cend();) {
+      if (!Several && contains(bare<Other>::key_of_(*it))) {
+        ++it;
+      } else {
+        insert(static_cast<T &&>(other.changeable_(it)));
+        it = other.erase(it);
+      }
+    }
+  }
+
+  template <class K, class... Arguments>
+  constexpr insertion put_(const K &key, Arguments &&...arguments) {
+    const spot found = this->me().spot_(key);
+    if constexpr (Several) {
+      return this->me().make_at_(found,
+                                 static_cast<Arguments &&>(arguments)...);
+    } else {
+      if (found.taken) {
+        return {this->me().iterator_at_(found.at), false};
+      }
+      return {
+          this->me().make_at_(found, static_cast<Arguments &&>(arguments)...),
+          true};
+    }
+  }
+  template <class... Arguments>
+  constexpr iterator put_near_([[maybe_unused]] const_iterator hint,
+                               const Key &key, Arguments &&...arguments) {
+    if constexpr (Several) {
+      return this->me().make_at_(this->me().spot_near_(hint, key),
+                                 static_cast<Arguments &&>(arguments)...);
+    } else {
+      return put_(key, static_cast<Arguments &&>(arguments)...).first;
+    }
+  }
+};
+
+/// What a container has whose keys belong to exactly one value each.
+template <class Base, class Key, class T> struct mapping : Base {
+  using mapped_type = decltype(T::second);
+  using typename Base::const_iterator;
+  using typename Base::iterator;
+  template <class K> using only_keys = typename Base::template only_keys<K>;
+
+  template <class K = Key> constexpr mapped_type &at(const K &key) {
+    const auto found = this->me().find(key);
+    CTC_REQUIRE(found != this->me().end(),
+                "ctc: there is no element with this key");
+    return found->second;
+  }
+  template <class K = Key> constexpr const mapped_type &at(const K &key) const {
+    const auto found = this->me().find(key);
+    CTC_REQUIRE(found != this->me().end(),
+                "ctc: there is no element with this key");
+    return found->second;
+  }
+  template <class K = Key> constexpr mapped_type &operator[](K &&key) {
+    return this->put_(key, static_cast<K &&>(key)).first->second;
+  }
+  template <class K = Key, class... Arguments, class = only_keys<K>>
+  constexpr pair<iterator, bool> try_emplace(K &&key,
+                                             Arguments &&...arguments) {
+    return this->put_(key, static_cast<K &&>(key),
+                      static_cast<Arguments &&>(arguments)...);
+  }
+  template <class K = Key, class... Arguments>
+  constexpr iterator try_emplace(const_iterator /*hint*/, K &&key,
+                                 Arguments &&...arguments) {
+    return this
+        ->put_(key, static_cast<K &&>(key),
+               static_cast<Arguments &&>(arguments)...)
+        .first;
+  }
+  template <class K = Key, class V = mapped_type, class = only_keys<K>>
+  constexpr pair<iterator, bool> insert_or_assign(K &&key, V &&value) {
+    const auto found = this->me().find(key);
+    if (found == this->me().end()) {
+      return this->put_(key, static_cast<K &&>(key), static_cast<V &&>(value));
+    }
+    found->second = static_cast<V &&>(value);
+    return {found, false};
+  }
+  template <class K = Key, class V = mapped_type>
+  constexpr iterator insert_or_assign(const_iterator /*hint*/, K &&key,
+                                      V &&value) {
+    return insert_or_assign(static_cast<K &&>(key), static_cast<V &&>(value))
+        .first;
+  }
+};
+
+/// The base of a container with keys: a set, a map with one value for each key,
+/// or one with several.
+template <class Base, class Self, class Key, class T, bool Several>
+using with_keys =
+    choose<Several || is_same<Key, T>, keyed<Base, Self, Key, T, Several>,
+           mapping<keyed<Base, Self, Key, T, Several>, Key, T>>;
+
+} // namespace ctc::detail
+
+#endif
+
+namespace ctc::detail {
+
+template <class Kind, class Self, class Key, class T, class Row>
+using sorted_base =
+    reversible<Kind, Self, T,
+               choose<is_same<Key, T>, typename Row::const_iterator,
+                      typename Row::iterator>,
+               typename Row::const_iterator>;
+
+/// The elements lie side by side in a Row, so that a search is fast and all
+/// that depends on their order is simple. What it costs is that others have to
+/// move when one comes or goes.
+template <class Kind, class Self, class Key, class T, class Row, class Compare,
+          bool Several>
+struct sorted
+    : with_keys<sorted_base<Kind, Self, Key, T, Row>, Self, Key, T, Several>,
+      function_of<Compare> {
+  using core =
+      with_keys<sorted_base<Kind, Self, Key, T, Row>, Self, Key, T, Several>;
+  using key_compare = Compare;
+  using typename core::const_iterator;
+  using typename core::iterator;
+  /// Compares elements by their keys.
+  struct value_compare {
+    Compare compare;
+    constexpr bool operator()(const T &a, const T &b) const {
+      return compare(sorted::key_of_(a), sorted::key_of_(b));
+    }
+  };
+  /// A key as the order takes it: any type if it says so, else a key.
+  template <class K>
+  using asked =
+      choose<is_transparent<Compare> || is_same<K, Key>, const K &, const Key>;
+
+  Row elements_{};
+
+  sorted() = default;
+  constexpr explicit sorted(const Compare &compare)
+      : function_of<Compare>(compare) {}
+  template <class It, class = only_iterators<It>>
+  constexpr sorted(It from, It upto, const Compare &compare = Compare())
+      : function_of<Compare>(compare) {
+    this->insert(from, upto);
+  }
+  constexpr sorted(std::initializer_list<T> list,
+                   const Compare &compare = Compare())
+      : function_of<Compare>(compare) {
+    this->insert(list);
+  }
+  template <class Tag, class Range, class = when<is_range_tag<Tag>>>
+  constexpr sorted(Tag /*from_range*/, Range &&range,
+                   const Compare &compare = Compare())
+      : function_of<Compare>(compare) {
+    this->insert_range(static_cast<Range &&>(range));
+  }
+  using core::operator=;
+
+  constexpr iterator begin() noexcept { return elements_.begin(); }
+  constexpr const_iterator begin() const noexcept { return elements_.begin(); }
+  constexpr iterator end() noexcept { return elements_.end(); }
+  constexpr const_iterator end() const noexcept { return elements_.end(); }
+  /// The elements lie side by side, which those of std don't.
+  constexpr iterator data() noexcept { return begin(); }
+  constexpr const_iterator data() const noexcept { return begin(); }
+  constexpr size_t size() const noexcept { return elements_.size_; }
+  static constexpr size_t capacity() noexcept { return Row::capacity(); }
+  constexpr void clear() noexcept { elements_.clear(); }
+  constexpr Compare key_comp() const { return this->get_(); }
+  constexpr value_compare value_comp() const { return {this->get_()}; }
+
+  template <class K = Key> constexpr iterator lower_bound(const K &key) {
+    return iterator_at_(bound_<false>(key));
+  }
+  template <class K = Key>
+  constexpr const_iterator lower_bound(const K &key) const {
+    return iterator_at_(bound_<false>(key));
+  }
+  template <class K = Key> constexpr iterator upper_bound(const K &key) {
+    return iterator_at_(bound_<true>(key));
+  }
+  template <class K = Key>
+  constexpr const_iterator upper_bound(const K &key) const {
+    return iterator_at_(bound_<true>(key));
+  }
+  template <class K = Key>
+  constexpr pair<iterator, iterator> equal_range(const K &key) {
+    return {lower_bound(key), upper_bound(key)};
+  }
+  template <class K = Key>
+  constexpr pair<const_iterator, const_iterator>
+  equal_range(const K &key) const {
+    return {lower_bound(key), upper_bound(key)};
+  }
+  template <class K = Key> constexpr iterator find(const K &key) {
+    const spot found = spot_<K, false>(key);
+    return iterator_at_(found.taken ? found.at : elements_.size_);
+  }
+  template <class K = Key> constexpr const_iterator find(const K &key) const {
+    const spot found = spot_<K, false>(key);
+    return iterator_at_(found.taken ? found.at : elements_.size_);
+  }
+
+  using core::erase;
+  constexpr iterator erase(const_iterator from, const_iterator upto) {
+    return elements_.erase(from, upto);
+  }
+  template <class Condition> constexpr void erase_those_(Condition &condition) {
+    elements_.erase_those_(condition);
+  }
+
+  constexpr iterator iterator_at_(size_t at) {
+    return begin() + static_cast<ptrdiff_t>(at);
+  }
+  constexpr const_iterator iterator_at_(size_t at) const {
+    return begin() + static_cast<ptrdiff_t>(at);
+  }
+  constexpr T &changeable_(const_iterator where) {
+    return elements_.element_(elements_.number_of_(where));
+  }
+  constexpr const Key &key_(size_t at) const {
+    return this->key_of_(elements_.element_(at));
+  }
+
+  /// The number of elements in front of a key. Behind says whether those with
+  /// the same key belong to them.
+  template <bool Behind, class K> constexpr size_t bound_(const K &key) const {
+    asked<K> wanted(key);
+    const auto &compare = this->get_();
+    const auto &all = elements_.places_.items;
+    size_t at = 0;
+    // No branch depends on the elements, because nobody could foresee it.
+    for (size_t rest = elements_.size_, half = (rest + 1) / 2; rest > 0;
+         rest -= half, half = (rest + 1) / 2) {
+      at += (Behind ? !compare(wanted, this->key_of_(all[at + half - 1]))
+                    : compare(this->key_of_(all[at + half - 1]), wanted))
+                ? half
+                : 0;
+    }
+    return at;
+  }
+  template <class K, bool Behind = Several>
+  constexpr spot spot_(const K &key) const {
+    const size_t at = bound_<Behind>(key);
+    asked<K> wanted(key);
+    return {at,
+            !Behind && at < elements_.size_ && !this->get_()(wanted, key_(at))};
+  }
+  /// The spot in front of a hint, or the nearest one that the order allows.
+  constexpr spot spot_near_(const_iterator hint, const Key &key) const {
+    const size_t at = elements_.number_of_(hint);
+    if (at < elements_.size_ && this->get_()(key_(at), key)) {
+      return {bound_<false>(key), false};
+    }
+    if (at > 0 && this->get_()(key, key_(at - 1))) {
+      return {bound_<true>(key), false};
+    }
+    return {at, false};
+  }
+  template <class... Arguments>
+  constexpr iterator make_at_(const spot &where, Arguments &&...arguments) {
+    elements_.emplace_at_(where.at, static_cast<Arguments &&>(arguments)...);
+    return iterator_at_(where.at);
+  }
+
+  /// Puts elements behind the others and sorts them all at once. Where only one
+  /// of each key is allowed, the first one stays, or takes the value of the
+  /// later ones.
+  template <bool Overwrite, class It>
+  constexpr void insert_many_(It from, It upto) {
+    size_t before = elements_.size_;
+    for (; from != upto; ++from) {
+      if (!elements_.full()) {
+        elements_.emplace_back(*from);
+        continue;
+      }
+      settle_<Overwrite>(
+          before); // there may be room again, or the next one isn't new
+      const T &next = *from;
+      [[maybe_unused]] const auto made = this->insert(next);
+      if constexpr (Overwrite) {
+        made.first->second = next.second;
+      }
+      before = elements_.size_;
+    }
+    settle_<Overwrite>(before);
+  }
+  /// Sorts elements at the end into the others in front of them.
+  template <bool Overwrite> constexpr void settle_(size_t before) {
+    const size_t count = elements_.size_;
+    while (before < count && (before == 0 || in_order_(before - 1, before))) {
+      ++before;
+    }
+    if (before == count) {
+      return;
+    }
+    const auto less = [this](size_t a, size_t b) {
+      return this->get_()(key_(a - 1), key_(b - 1));
+    };
+    using number = number_upto<Row::capacity()>;
+    number next[Row::capacity() + 1]{};
+    for (size_t i = 1; i < count; ++i) {
+      next[i] = static_cast<number>(i == before ? 0 : i + 1);
+    }
+    size_t rest = before + 1;
+    const size_t others = sort_chain(next, rest, count - before, less);
+    arrange(elements_, next, merge_chains(next, 1, others, less));
+    if constexpr (!Several) {
+      drop_repeated_<Overwrite>();
+    }
+  }
+  constexpr bool in_order_(size_t first, size_t second) const {
+    return Several ? !this->get_()(key_(second), key_(first))
+                   : this->get_()(key_(first), key_(second));
+  }
+  template <bool Overwrite> constexpr void drop_repeated_() {
+    size_t last = 0;
+    for (size_t i = 1; i < elements_.size_; ++i) {
+      const bool is_new = in_order_(last, i);
+      last += is_new ? 1 : 0;
+      if ((is_new || Overwrite) && last != i) {
+        move_element(elements_, last, i);
+      }
+    }
+    elements_.cut_(last + 1);
+  }
+};
+
+} // namespace ctc::detail
+
+#endif
+
+namespace ctc {
+
+namespace detail {
+template <class Compare> struct map_kind;
+template <class Compare> struct multimap_kind;
+} // namespace detail
+
+/// std::map with room for N elements inside itself. Maps with the same elements
+/// are the same template argument.
+CTC_EXPORT template <class Key, class Value, size_t N, class Compare = less>
+struct map : detail::sorted<detail::map_kind<Compare>,
+                            map<Key, Value, N, Compare>, Key, pair<Key, Value>,
+                            vector<pair<Key, Value>, N>, Compare, false> {
+  using base =
+      detail::sorted<detail::map_kind<Compare>, map<Key, Value, N, Compare>,
+                     Key, pair<Key, Value>, vector<pair<Key, Value>, N>,
+                     Compare, false>;
+  using base::base;
+  using base::operator=;
+  map() = default;
+  /// Of several elements with the same key the last one stays, as if they were
+  /// assigned one after the other.
+  constexpr map(std::initializer_list<pair<Key, Value>> list,
+                const Compare &compare = Compare())
+      : base(compare) {
+    this->template insert_many_<true>(list.begin(), list.end());
+  }
+  /// A copy with another capacity.
+  template <size_t M>
+  constexpr map<Key, Value, M, Compare> with_capacity() const {
+    return {this->begin(), this->end(), this->get_()};
+  }
+};
+
+/// std::multimap with room for N elements inside itself.
+CTC_EXPORT template <class Key, class Value, size_t N, class Compare = less>
+struct multimap
+    : detail::sorted<detail::multimap_kind<Compare>,
+                     multimap<Key, Value, N, Compare>, Key, pair<Key, Value>,
+                     vector<pair<Key, Value>, N>, Compare, true> {
+  using base =
+      detail::sorted<detail::multimap_kind<Compare>,
+                     multimap<Key, Value, N, Compare>, Key, pair<Key, Value>,
+                     vector<pair<Key, Value>, N>, Compare, true>;
+  using base::base;
+  using base::operator=;
+  using mapped_type = Value;
+  multimap() = default;
+  /// A copy with another capacity.
+  template <size_t M>
+  constexpr multimap<Key, Value, M, Compare> with_capacity() const {
+    return {this->begin(), this->end(), this->get_()};
+  }
+};
+
+} // namespace ctc
+
+#endif
+#ifndef CTC_QUEUE_HPP
+#define CTC_QUEUE_HPP
+
+// What stack, queue and priority_queue share: they hand on what another
+// container does.
+#ifndef CTC_ADAPTOR_HPP
+#define CTC_ADAPTOR_HPP
+
+
+namespace ctc::detail {
+
+/// The container is public and has the name that it has in std, where it is
+/// protected. Only so an adaptor can be a template argument.
+template <class Kind, class Self, class T, class Container>
+struct adaptor : comparable<Kind, Self> {
+  using container_type = Container;
+  using value_type = T;
+  using size_type = size_t;
+  using reference = T &;
+  using const_reference = const T &;
+  static constexpr bool moves_quietly = noexcept(Container(some<Container>()));
+
+  Container c{};
+
+  adaptor() = default;
+  constexpr explicit adaptor(const Container &container) : c(container) {}
+  constexpr explicit adaptor(Container &&container)
+      : c(static_cast<Container &&>(container)) {}
+  template <class It, class = only_iterators<It>>
+  constexpr adaptor(It from, It upto) : c(from, upto) {}
+  template <class Tag, class Range, class = when<is_range_tag<Tag>>>
+  constexpr adaptor(Tag /*from_range*/, Range &&range) {
+    push_range(static_cast<Range &&>(range));
+  }
+
+  [[nodiscard]] constexpr bool empty() const noexcept { return c.empty(); }
+  /// Whether there is no room for another element.
+  [[nodiscard]] constexpr bool full() const noexcept { return c.full(); }
+  constexpr size_t size() const noexcept { return c.size(); }
+  static constexpr size_t capacity() noexcept { return Container::capacity(); }
+
+  constexpr void push(const T &value) { self().emplace(value); }
+  constexpr void push(T &&value) { self().emplace(static_cast<T &&>(value)); }
+  template <class... Arguments>
+  constexpr decltype(auto) emplace(Arguments &&...arguments) {
+    return c.emplace_back(static_cast<Arguments &&>(arguments)...);
+  }
+  template <class Range> constexpr void push_range(Range &&range) {
+    for (auto &&element : range) {
+      self().emplace(static_cast<decltype(element) &&>(element));
+    }
+  }
+  constexpr void swap(Self &other) noexcept(moves_quietly) {
+    exchange(self(), other);
+  }
+  constexpr const Container &compared_() const noexcept { return c; }
+
+private:
+  constexpr Self &self() noexcept { return static_cast<Self &>(*this); }
+};
+
+} // namespace ctc::detail
+
+#endif
+
+namespace ctc {
+
+namespace detail {
+struct queue_kind;
+struct priority_queue_kind;
+} // namespace detail
+
+/// std::queue with room for N elements inside itself.
+CTC_EXPORT template <class T, size_t N, class Container = deque<T, N>>
+struct queue : detail::adaptor<detail::queue_kind, queue<T, N, Container>, T,
+                               Container> {
+  using detail::adaptor<detail::queue_kind, queue<T, N, Container>, T,
+                        Container>::adaptor;
+  queue() = default;
+
+  constexpr T &front() { return this->c.front(); }
+  constexpr const T &front() const { return this->c.front(); }
+  constexpr T &back() { return this->c.back(); }
+  constexpr const T &back() const { return this->c.back(); }
+  constexpr void pop() { this->c.pop_front(); }
+};
+
+template <class Container>
+queue(Container)
+    -> queue<typename Container::value_type, Container::capacity(), Container>;
+
+/// std::priority_queue with room for N elements inside itself. As in std, its
+/// largest element is on top.
+CTC_EXPORT template <class T, size_t N, class Compare = less,
+                     class Container = vector<T, N>>
+struct priority_queue
+    : detail::adaptor<detail::priority_queue_kind,
+                      priority_queue<T, N, Compare, Container>, T, Container>,
+      detail::function_of<Compare> {
+  using base =
+      detail::adaptor<detail::priority_queue_kind,
+                      priority_queue<T, N, Compare, Container>, T, Container>;
+  using value_compare = Compare;
+
+  priority_queue() = default;
+  constexpr explicit priority_queue(const Compare &compare)
+      : detail::function_of<Compare>(compare) {}
+  constexpr priority_queue(const Compare &compare, const Container &container)
+      : base(container), detail::function_of<Compare>(compare) {
+    order();
+  }
+  constexpr priority_queue(const Compare &compare, Container &&container)
+      : base(static_cast<Container &&>(container)),
+        detail::function_of<Compare>(compare) {
+    order();
+  }
+  template <class It, class = detail::only_iterators<It>>
+  constexpr priority_queue(It from, It upto, const Compare &compare = Compare())
+      : base(from, upto), detail::function_of<Compare>(compare) {
+    order();
+  }
+  template <class Tag, class Range,
+            class = detail::when<detail::is_range_tag<Tag>>>
+  constexpr priority_queue(Tag /*from_range*/, Range &&range,
+                           const Compare &compare = Compare())
+      : detail::function_of<Compare>(compare) {
+    this->push_range(static_cast<Range &&>(range));
+  }
+
+  constexpr const T &top() const { return this->c.front(); }
+  template <class... Arguments>
+  constexpr void emplace(Arguments &&...arguments) {
+    this->c.emplace_back(static_cast<Arguments &&>(arguments)...);
+    rise(this->c.size() - 1);
+  }
+  constexpr void pop() {
+    CTC_REQUIRE(!this->empty(), "ctc: the container is empty");
+    const size_t last = this->c.size() - 1;
+    if (last > 0) {
+      sink(0, last, static_cast<T &&>(this->c[last]));
+    }
+    this->c.pop_back();
+  }
+
+private:
+  /// Moves an element up until its parent isn't smaller.
+  constexpr void rise(size_t at) {
+    const auto &compare = this->get_();
+    if (at == 0 || !compare(this->c[(at - 1) / 2], this->c[at])) {
+      return;
+    }
+    T one = static_cast<T &&>(this->c[at]);
+    for (; at > 0 && compare(this->c[(at - 1) / 2], one); at = (at - 1) / 2) {
+      this->c[at] = static_cast<T &&>(this->c[(at - 1) / 2]);
+    }
+    this->c[at] = static_cast<T &&>(one);
+  }
+  /// Puts an element into a place that isn't used, and moves it down until no
+  /// child is larger.
+  constexpr void sink(size_t at, size_t size, T one) {
+    const auto &compare = this->get_();
+    for (size_t child = 2 * at + 1; child < size; child = 2 * at + 1) {
+      if (child + 1 < size && compare(this->c[child], this->c[child + 1])) {
+        ++child;
+      }
+      if (!compare(one, this->c[child])) {
+        break;
+      }
+      this->c[at] = static_cast<T &&>(this->c[child]);
+      at = child;
+    }
+    this->c[at] = static_cast<T &&>(one);
+  }
+  constexpr void order() {
+    for (size_t at = this->c.size() / 2; at > 0; --at) {
+      sink(at - 1, this->c.size(), static_cast<T &&>(this->c[at - 1]));
+    }
+  }
+};
+
+} // namespace ctc
+
+#endif
+#ifndef CTC_SET_HPP
+#define CTC_SET_HPP
+
+
+namespace ctc {
+
+namespace detail {
+template <class Compare> struct set_kind;
+template <class Compare> struct multiset_kind;
+} // namespace detail
+
+/// std::set with room for N elements inside itself. Sets with the same elements
+/// are the same template argument.
+CTC_EXPORT template <class Key, size_t N, class Compare = less>
+struct set : detail::sorted<detail::set_kind<Compare>, set<Key, N, Compare>,
+                            Key, Key, vector<Key, N>, Compare, false> {
+  using base = detail::sorted<detail::set_kind<Compare>, set<Key, N, Compare>,
+                              Key, Key, vector<Key, N>, Compare, false>;
+  using base::base;
+  using base::operator=;
+  set() = default;
+  /// A copy with another capacity.
+  template <size_t M> constexpr set<Key, M, Compare> with_capacity() const {
+    return {this->begin(), this->end(), this->get_()};
+  }
+};
+
+/// std::multiset with room for N elements inside itself.
+CTC_EXPORT template <class Key, size_t N, class Compare = less>
+struct multiset
+    : detail::sorted<detail::multiset_kind<Compare>, multiset<Key, N, Compare>,
+                     Key, Key, vector<Key, N>, Compare, true> {
+  using base =
+      detail::sorted<detail::multiset_kind<Compare>, multiset<Key, N, Compare>,
+                     Key, Key, vector<Key, N>, Compare, true>;
+  using base::base;
+  using base::operator=;
+  multiset() = default;
+  /// A copy with another capacity.
+  template <size_t M>
+  constexpr multiset<Key, M, Compare> with_capacity() const {
+    return {this->begin(), this->end(), this->get_()};
+  }
+};
+
+template <class T, class... More>
+set(T, More...) -> set<T, 1 + sizeof...(More)>;
+template <class T, class... More>
+multiset(T, More...) -> multiset<T, 1 + sizeof...(More)>;
+
+} // namespace ctc
+
+#endif
+#ifndef CTC_STACK_HPP
+#define CTC_STACK_HPP
+
+
+namespace ctc {
+
+namespace detail {
+struct stack_kind;
+}
+
+/// std::stack with room for N elements inside itself.
+CTC_EXPORT template <class T, size_t N, class Container = vector<T, N>>
+struct stack : detail::adaptor<detail::stack_kind, stack<T, N, Container>, T,
+                               Container> {
+  using detail::adaptor<detail::stack_kind, stack<T, N, Container>, T,
+                        Container>::adaptor;
+  stack() = default;
+
+  constexpr T &top() { return this->c.back(); }
+  constexpr const T &top() const { return this->c.back(); }
+  constexpr void pop() { this->c.pop_back(); }
+};
+
+template <class Container>
+stack(Container)
+    -> stack<typename Container::value_type, Container::capacity(), Container>;
+
+} // namespace ctc
+
+#endif
+#ifndef CTC_STRING_HPP
+#define CTC_STRING_HPP
+
+#ifndef CTC_STRING_VIEW_HPP
+#define CTC_STRING_VIEW_HPP
+
 
 namespace ctc {
 
@@ -2895,1704 +4753,14 @@ auto getline(Stream &in, basic_string<CharT, N> &text)
 } // namespace ctc
 
 #endif
-#ifndef CTC_ARRAY_HPP
-#define CTC_ARRAY_HPP
-
-
-namespace ctc {
-
-namespace detail {
-template <class T, size_t N> struct array_memory {
-  using type = T[N];
-};
-template <class T> struct array_memory<T, 0> {
-  struct type {};
-};
-} // namespace detail
-
-/// std::array, which is a template argument if its elements can be some. It has
-/// no base and no constructor, so that it is made with braces: ctc::array<int,
-/// 3>{1, 2, 3}.
-CTC_EXPORT template <class T, size_t N> struct array {
-  using value_type = T;
-  using size_type = size_t;
-  using difference_type = detail::ptrdiff_t;
-  using reference = T &;
-  using const_reference = const T &;
-  using pointer = T *;
-  using const_pointer = const T *;
-  using iterator = T *;
-  using const_iterator = const T *;
-  using reverse_iterator = ctc::reverse_iterator<T *>;
-  using const_reverse_iterator = ctc::reverse_iterator<const T *>;
-
-  typename detail::array_memory<T, N>::type content{};
-
-  static constexpr size_t size() noexcept { return N; }
-  static constexpr size_t max_size() noexcept { return N; }
-  [[nodiscard]] static constexpr bool empty() noexcept { return N == 0; }
-  constexpr T *data() noexcept {
-    if constexpr (N == 0) {
-      return nullptr;
-    } else {
-      return content;
-    }
-  }
-  constexpr const T *data() const noexcept {
-    if constexpr (N == 0) {
-      return nullptr;
-    } else {
-      return content;
-    }
-  }
-  constexpr T *begin() noexcept { return data(); }
-  constexpr const T *begin() const noexcept { return data(); }
-  constexpr T *end() noexcept { return data() + N; }
-  constexpr const T *end() const noexcept { return data() + N; }
-  constexpr const T *cbegin() const noexcept { return begin(); }
-  constexpr const T *cend() const noexcept { return end(); }
-  constexpr reverse_iterator rbegin() noexcept {
-    return reverse_iterator(end());
-  }
-  constexpr const_reverse_iterator rbegin() const noexcept {
-    return const_reverse_iterator(end());
-  }
-  constexpr reverse_iterator rend() noexcept {
-    return reverse_iterator(begin());
-  }
-  constexpr const_reverse_iterator rend() const noexcept {
-    return const_reverse_iterator(begin());
-  }
-  constexpr const_reverse_iterator crbegin() const noexcept { return rbegin(); }
-  constexpr const_reverse_iterator crend() const noexcept { return rend(); }
-
-  constexpr T &operator[](size_t index) {
-    CTC_REQUIRE(index < N, "ctc: there is no element with this index");
-    return data()[index];
-  }
-  constexpr const T &operator[](size_t index) const {
-    CTC_REQUIRE(index < N, "ctc: there is no element with this index");
-    return data()[index];
-  }
-  constexpr T &at(size_t index) { return (*this)[index]; }
-  constexpr const T &at(size_t index) const { return (*this)[index]; }
-  constexpr T &front() { return (*this)[0]; }
-  constexpr const T &front() const { return (*this)[0]; }
-  constexpr T &back() { return (*this)[N - 1]; }
-  constexpr const T &back() const { return (*this)[N - 1]; }
-
-  constexpr void fill(const T &value) {
-    for (T &element : *this) {
-      element = value;
-    }
-  }
-  constexpr void swap(array &other) { detail::exchange(*this, other); }
-  friend constexpr void swap(array &a, array &b) { a.swap(b); }
-};
-
-template <class T, class... More>
-array(T, More...) -> array<T, 1 + sizeof...(More)>;
-
-CTC_EXPORT template <size_t I, class T, size_t N>
-constexpr T &get(array<T, N> &from) {
-  return from[I];
-}
-CTC_EXPORT template <size_t I, class T, size_t N>
-constexpr const T &get(const array<T, N> &from) {
-  return from[I];
-}
-
-/// An array from one of the language.
-CTC_EXPORT template <class T, size_t N>
-constexpr array<detail::bare<T>, N> to_array(T (&from)[N]) {
-  array<detail::bare<T>, N> made{};
-  for (size_t i = 0; i < N; ++i) {
-    made.content[i] = from[i];
-  }
-  return made;
-}
-CTC_EXPORT template <class T, size_t N>
-constexpr array<detail::bare<T>, N> to_array(T (&&from)[N]) {
-  array<detail::bare<T>, N> made{};
-  for (size_t i = 0; i < N; ++i) {
-    made.content[i] = static_cast<T &&>(from[i]);
-  }
-  return made;
-}
-
-CTC_EXPORT template <class T, size_t N>
-constexpr bool operator==(const array<T, N> &a, const array<T, N> &b) {
-  return detail::equal(a, b);
-}
-CTC_EXPORT template <class T, size_t N>
-constexpr bool operator!=(const array<T, N> &a, const array<T, N> &b) {
-  return !(a == b);
-}
-CTC_EXPORT template <class T, size_t N>
-constexpr bool operator<(const array<T, N> &a, const array<T, N> &b) {
-  return detail::less_than(a, b);
-}
-CTC_EXPORT template <class T, size_t N>
-constexpr bool operator>(const array<T, N> &a, const array<T, N> &b) {
-  return b < a;
-}
-CTC_EXPORT template <class T, size_t N>
-constexpr bool operator<=(const array<T, N> &a, const array<T, N> &b) {
-  return !(b < a);
-}
-CTC_EXPORT template <class T, size_t N>
-constexpr bool operator>=(const array<T, N> &a, const array<T, N> &b) {
-  return !(a < b);
-}
-#if CTC_STANDARD >= 202002L
-CTC_EXPORT template <class T, size_t N>
-constexpr auto operator<=>(const array<T, N> &a, const array<T, N> &b)
-    -> decltype(detail::three_way(a, b)) {
-  return detail::three_way(a, b);
-}
-#endif
-
-} // namespace ctc
-
-#endif
-#ifndef CTC_VECTOR_HPP
-#define CTC_VECTOR_HPP
-
-
-namespace ctc {
-
-namespace detail {
-struct vector_kind;
-template <class Self, class T, size_t N>
-using vector_base =
-    constructors<owned<row<vector_kind, Self, T, N, shape::line>, T>>;
-} // namespace detail
-
-/// std::vector with room for N elements inside itself.
-CTC_EXPORT template <class T, size_t N>
-struct vector : detail::vector_base<vector<T, N>, T, N> {
-  using base = detail::vector_base<vector<T, N>, T, N>;
-  using base::base;
-  using base::operator=;
-  vector() = default;
-  /// From a vector with another capacity.
-  template <size_t M, class = detail::when<(M != N)>>
-  constexpr explicit vector(const vector<T, M> &other)
-      : vector(other.begin(), other.end()) {}
-  /// A copy with another capacity.
-  template <size_t M> constexpr vector<T, M> with_capacity() const {
-    return {this->begin(), this->end()};
-  }
-};
-
-template <class T, class... More>
-vector(T, More...) -> vector<T, 1 + sizeof...(More)>;
-
-} // namespace ctc
-
-#endif
-#ifndef CTC_DEQUE_HPP
-#define CTC_DEQUE_HPP
-
-
-namespace ctc {
-
-namespace detail {
-struct deque_kind;
-template <class Self, class T, size_t N>
-using deque_base =
-    constructors<owned<row<deque_kind, Self, T, N, shape::ring>, T>>;
-} // namespace detail
-
-/// std::deque with room for N elements inside itself: a ring, in which both
-/// ends move.
-///
-/// While compiling, elements that push_front() adds make the others move, so
-/// that a deque is the same template argument whichever end its elements came
-/// from. One that gave away elements at its front is another one until
-/// ctc::shrunk().
-CTC_EXPORT template <class T, size_t N>
-struct deque : detail::deque_base<deque<T, N>, T, N> {
-  using base = detail::deque_base<deque<T, N>, T, N>;
-  using base::base;
-  using base::operator=;
-
-  deque() = default;
-  template <class... Arguments>
-  constexpr T &emplace_front(Arguments &&...arguments) {
-    CTC_REQUIRE(this->size_ < N, "ctc: the container is full");
-    // While compiling, the elements begin at the first place as long as nobody
-    // takes one from the front.
-    if (__builtin_is_constant_evaluated() && this->first_ == 0) {
-      return *this->emplace(this->begin(),
-                            static_cast<Arguments &&>(arguments)...);
-    }
-    const size_t place = this->wrapped_(this->first_ + N);
-    detail::put(this->places_.items, place,
-                static_cast<Arguments &&>(arguments)...);
-    this->first_ = place;
-    ++this->size_;
-    return this->places_.items[place];
-  }
-  constexpr void pop_front() {
-    CTC_REQUIRE(this->size_ > 0, "ctc: the container is empty");
-    this->cut_front_(1);
-  }
-  /// From a deque with another capacity.
-  template <size_t M, class = detail::when<(M != N)>>
-  constexpr explicit deque(const deque<T, M> &other)
-      : deque(other.begin(), other.end()) {}
-  /// A copy with another capacity.
-  template <size_t M> constexpr deque<T, M> with_capacity() const {
-    return {this->begin(), this->end()};
-  }
-};
-
-template <class T, class... More>
-deque(T, More...) -> deque<T, 1 + sizeof...(More)>;
-
-} // namespace ctc
-
-#endif
-#ifndef CTC_FORWARD_LIST_HPP
-#define CTC_FORWARD_LIST_HPP
-
-// Elements that know which one comes next: what list and forward_list are made
-// of. They stay in their places, so that iterators and references to them stay
-// valid.
-#ifndef CTC_LINKED_HPP
-#define CTC_LINKED_HPP
-
-// Chains of numbers: next[i] says which one follows i, and 0 ends a chain.
-// Elements are sorted by such a chain, because a number is moved faster than an
-// element.
-#ifndef CTC_CHAIN_HPP
-#define CTC_CHAIN_HPP
-
-
-namespace ctc::detail {
-
-/// The smallest type that has the numbers from 0 to N.
-template <size_t N>
-using number_upto =
-    choose<(N < 256), unsigned char,
-           choose<(N < 65536), unsigned short,
-                  choose<(N < 0xFFFFFFFF), unsigned int, size_t>>>;
-
-/// Makes one sorted chain of two, and gives its first number. Of two equal ones
-/// that of a comes first. next[0] isn't used by any chain, so that it can be
-/// where this one begins.
-template <class Number, size_t M, class Less>
-constexpr size_t merge_chains(Number (&next)[M], size_t a, size_t b,
-                              const Less &less) {
-  size_t last = 0;
-  while (a != 0 && b != 0) {
-    size_t &smaller = less(b, a) ? b : a;
-    next[last] = static_cast<Number>(smaller);
-    last = smaller;
-    smaller = next[smaller];
-  }
-  next[last] = static_cast<Number>(a + b); // one of them is 0
-  return next[0];
-}
-
-/// Sorts the next numbers of a chain, and gives the first one. What follows
-/// them is in rest afterwards.
-template <class Number, size_t M, class Less>
-constexpr size_t sort_chain(Number (&next)[M], size_t &rest, size_t count,
-                            const Less &less) {
-  if (count < 2) {
-    const size_t only = count == 0 ? 0 : rest;
-    rest = next[only];
-    next[only] = 0;
-    return only;
-  }
-  const size_t a = sort_chain(next, rest, count / 2, less),
-               b = sort_chain(next, rest, count - count / 2, less);
-  return merge_chains(next, a, b, less);
-}
-
-/// Corrects chains after a number that they don't have any more was taken out
-/// of the row of all numbers.
-template <class Number, size_t M>
-constexpr void close_gap(Number (&next)[M], size_t gone) {
-  for (Number &number : next) {
-    if (number > gone) {
-      --number;
-    }
-  }
-}
-
-/// Moves an element to a place in front of it.
-template <class Row>
-constexpr void move_element(Row &row, size_t to, size_t from) {
-  row.element_(to) =
-      static_cast<typename Row::value_type &&>(row.element_(from));
-}
-
-/// Puts the elements of a row in the order of a chain. The number of the first
-/// element is 1.
-template <class Row, class Number, size_t M>
-constexpr void arrange(Row &row, Number (&next)[M], size_t first) {
-  for (size_t at = 1; first != 0; ++at) {
-    while (first < at) {
-      first = next[first];
-    } // it had to make room, and this is where it went
-    const size_t following = next[first];
-    if (first != at) {
-      exchange(row.element_(at - 1), row.element_(first - 1));
-      next[first] = next[at];
-      next[at] = static_cast<Number>(first);
-    }
-    first = following;
-  }
-}
-
-} // namespace ctc::detail
-
-#endif
-
-namespace ctc::detail {
-
-/// An iterator that goes from link to link. The place 0 is in front of the
-/// first element and behind the last one. Only a forward_list has to tell these
-/// two apart, and so its before_begin() has a place that no element can have.
-template <class List, class T, class Category>
-struct link_iterator : steps<link_iterator<List, T, Category>, Category> {
-  using value_type = typename without_const<T>::type;
-  using difference_type = ptrdiff_t;
-  using reference = T &;
-  using pointer = T *;
-
-  List *list = nullptr;
-  size_t place = 0;
-
-  constexpr link_iterator() = default;
-  constexpr link_iterator(List *of, size_t at) : list(of), place(at) {}
-  template <class Other, class = when<is_same<const Other, List>>>
-  constexpr link_iterator(
-      const link_iterator<Other, value_type, Category> &other)
-      : list(other.list), place(other.place) {}
-
-  constexpr T &operator*() const { return list->item_(place); }
-  constexpr T *operator->() const { return __builtin_addressof(**this); }
-  constexpr link_iterator &operator++() {
-    place = list->next_[!is_same<Category, one_way> || place <= List::capacity()
-                            ? place
-                            : 0];
-    return *this;
-  }
-  template <class C = Category, class = when<is_same<C, two_ways>>>
-  constexpr link_iterator &operator--() {
-    place = list->prev_[place];
-    return *this;
-  }
-  friend constexpr bool operator==(const link_iterator &a,
-                                   const link_iterator &b) {
-    return a.place == b.place;
-  }
-  /// The unordered containers had these two when they were made otherwise. They
-  /// walk.
-  template <class C = Category, class = when<is_same<C, counted_way>>>
-  constexpr T &operator[](size_t steps) const {
-    link_iterator it = *this;
-    for (; steps > 0; --steps) {
-      ++it;
-    }
-    return *it;
-  }
-  template <class C = Category, class = when<is_same<C, counted_way>>>
-  constexpr ptrdiff_t operator-(link_iterator from) const {
-    ptrdiff_t steps = 0;
-    for (; !(from == *this); ++from) {
-      ++steps;
-    }
-    return steps;
-  }
-};
-
-template <class Kind, class Self, class T, size_t N, class Way> struct linked;
-template <class Kind, class Self, class T, size_t N, class Way,
-          class It = link_iterator<linked<Kind, Self, T, N, Way>, T, Way>,
-          class ConstIt =
-              link_iterator<const linked<Kind, Self, T, N, Way>, const T, Way>>
-using linked_base = with_front<
-    choose<is_same<Way, two_ways>, sequence<Kind, Self, T, It, ConstIt>,
-           assignable<container<Kind, Self, T, It, ConstIt>, Self, T>>,
-    T>;
-
-/// N elements and their links. Places that became free are linked as well, and
-/// used again first.
-template <class Kind, class Self, class T, size_t N, class Way>
-struct linked : linked_base<Kind, Self, T, N, Way> {
-  using number = number_upto<N>;
-  using iterator = link_iterator<linked, T, Way>;
-  using const_iterator = link_iterator<const linked, const T, Way>;
-
-  size_t size_ = 0;
-  size_t used_ = 0; // no place behind this one was ever used
-  size_t free_ = 0; // the first one that is free again
-  number next_[N + 1]{};
-  number prev_[N + 1]{};
-  places<T, N> places_ = places<T, N>::make();
-
-  constexpr iterator begin() noexcept { return {this, next_[0]}; }
-  constexpr const_iterator begin() const noexcept { return {this, next_[0]}; }
-  constexpr iterator end() noexcept { return {this, 0}; }
-  constexpr const_iterator end() const noexcept { return {this, 0}; }
-  constexpr size_t size() const noexcept { return size_; }
-  [[nodiscard]] constexpr bool empty() const noexcept { return size_ == 0; }
-  static constexpr size_t capacity() noexcept { return N; }
-
-  constexpr T &front() { return item_(next_[0]); }
-  constexpr const T &front() const { return item_(next_[0]); }
-  template <class... Arguments>
-  constexpr T &emplace_front(Arguments &&...arguments) {
-    return item_(link_(next_[0], static_cast<Arguments &&>(arguments)...));
-  }
-  constexpr void pop_front() { unlink_(next_[0]); }
-  constexpr void clear() noexcept {
-    while (size_ > 0) {
-      unlink_(prev_[0]);
-    }
-    for (; __builtin_is_constant_evaluated() && used_ > 0; --used_) {
-      next_[used_] = 0;
-    }
-    used_ = 0;
-    free_ = 0;
-  }
-  constexpr void resize(size_t count) {
-    while (size_ > count) {
-      unlink_(prev_[0]);
-    }
-    append_(count - size_);
-  }
-  constexpr void resize(size_t count, const T &value) {
-    while (size_ > count) {
-      unlink_(prev_[0]);
-    }
-    append_(count - size_, value);
-  }
-
-  constexpr size_t remove(const T &value) {
-    const size_t before = size_;
-    size_t kept =
-        0; // the value may be in the list itself, and then it goes last
-    for (size_t at = next_[0]; at != 0;) {
-      const size_t next = next_[at];
-      if (__builtin_addressof(item_(at)) == __builtin_addressof(value)) {
-        kept = item_(at) == value ? at : 0;
-      } else if (item_(at) == value) {
-        unlink_(at);
-      }
-      at = next;
-    }
-    if (kept != 0) {
-      unlink_(kept);
-    }
-    return before - size_;
-  }
-  template <class Condition> constexpr size_t remove_if(Condition condition) {
-    const size_t before = size_;
-    erase_those_(condition);
-    return before - size_;
-  }
-  constexpr size_t unique() {
-    return unique([](const T &a, const T &b) { return a == b; });
-  }
-  template <class Same> constexpr size_t unique(Same same) {
-    const size_t before = size_;
-    for (size_t at = next_[0]; at != 0 && next_[at] != 0;) {
-      if (same(item_(at), item_(next_[at]))) {
-        unlink_(next_[at]);
-      } else {
-        at = next_[at];
-      }
-    }
-    return before - size_;
-  }
-  constexpr void merge(linked &other) { merge(other, less()); }
-  constexpr void merge(linked &&other) { merge(other, less()); }
-  template <class Compare>
-  constexpr void merge(linked &&other, Compare compare) {
-    merge(other, compare);
-  }
-  /// Takes the elements of another sorted list, so that this one stays sorted.
-  /// Elements live inside their list, so they move from one to the other here,
-  /// and iterators don't follow them.
-  template <class Compare>
-  constexpr void merge(linked &other, Compare compare) {
-    if (&other == this) {
-      return;
-    }
-    for (size_t at = next_[0]; other.size_ > 0; other.pop_front()) {
-      while (at != 0 && !compare(other.front(), item_(at))) {
-        at = next_[at];
-      }
-      link_(at, static_cast<T &&>(other.front()));
-    }
-  }
-  constexpr void sort() { sort(less()); }
-  template <class Compare> constexpr void sort(Compare compare) {
-    size_t rest = next_[0], at = 0;
-    next_[0] = static_cast<number>(
-        sort_chain(next_, rest, size_, [&](size_t a, size_t b) {
-          return compare(item_(a), item_(b));
-        }));
-    do {
-      prev_[next_[at]] = static_cast<number>(at);
-      at = next_[at];
-    } while (at != 0);
-  }
-  constexpr void reverse() noexcept {
-    size_t at = 0;
-    do {
-      const number next = next_[at];
-      next_[at] = prev_[at];
-      prev_[at] = next;
-      at = next;
-    } while (at != 0);
-  }
-
-  template <class Condition> constexpr void erase_those_(Condition &condition) {
-    for (size_t at = next_[0]; at != 0;) {
-      const size_t next = next_[at];
-      if (condition(item_(at))) {
-        unlink_(at);
-      }
-      at = next;
-    }
-  }
-  constexpr void take_(const linked &other) { take_all_<const T &>(other); }
-  constexpr void take_(linked &&other) {
-    take_all_<T &&>(other);
-    other.clear();
-  }
-  /// Every element gets the place that it had in the other list, because
-  /// buckets know them by their places.
-  template <class Element, class Other> constexpr void take_all_(Other &other) {
-    used_ = other.used_;
-    for (size_t at = other.next_[0]; at != 0; at = other.next_[at]) {
-      put(places_.items, at - 1, static_cast<Element>(other.item_(at)));
-      ++size_;
-      join_(prev_[0], at);
-      join_(at, 0);
-    }
-    free_ = other.free_;
-    for (size_t at = free_; at != 0; at = next_[at]) {
-      next_[at] = other.next_[at];
-    }
-  }
-
-  constexpr T &item_(size_t place) {
-    CTC_REQUIRE(place != 0, "ctc: there is no element here");
-    return places_.items[place - 1];
-  }
-  constexpr const T &item_(size_t place) const {
-    CTC_REQUIRE(place != 0, "ctc: there is no element here");
-    return places_.items[place - 1];
-  }
-  constexpr void join_(size_t first, size_t second) {
-    next_[first] = static_cast<number>(second);
-    prev_[second] = static_cast<number>(first);
-  }
-  /// Makes an element in front of another one.
-  template <class... Arguments>
-  constexpr size_t link_(size_t next, Arguments &&...arguments) {
-    CTC_REQUIRE(size_ < N, "ctc: the container is full");
-    const size_t place = free_ == 0 ? used_ + 1 : free_;
-    put(places_.items, place - 1, static_cast<Arguments &&>(arguments)...);
-    if (free_ == 0) {
-      used_ = place;
-    } else {
-      free_ = next_[place];
-    }
-    ++size_;
-    join_(prev_[next], place);
-    join_(place, next);
-    return place;
-  }
-  constexpr void unlink_(size_t place) {
-    CTC_REQUIRE(place != 0, "ctc: there is no element here");
-    join_(prev_[place], next_[place]);
-    vacate(places_.items, place - 1, place);
-    --size_;
-    prev_[place] = 0;
-    if (place == used_) {
-      next_[place] = 0;
-      --used_;
-    } else {
-      next_[place] = static_cast<number>(free_);
-      free_ = place;
-    }
-  }
-  /// Takes an element away, and the ones in the places behind it move up. No
-  /// place may be free before.
-  constexpr void close_(size_t place) {
-    join_(prev_[place], next_[place]);
-    slide(places_.items, place - 1, place, used_ - place);
-    slide(next_, place, place + 1, used_ - place);
-    slide(prev_, place, place + 1, used_ - place);
-    vacate(places_.items, used_ - 1, used_);
-    next_[used_] = 0;
-    prev_[used_] = 0;
-    close_gap(next_, place);
-    close_gap(prev_, place);
-    --used_;
-    --size_;
-  }
-  template <class... Arguments> constexpr void add_(Arguments &&...arguments) {
-    link_(0, static_cast<Arguments &&>(arguments)...);
-  }
-  template <class... Arguments>
-  constexpr void append_(size_t count, const Arguments &...arguments) {
-    for (; count > 0; --count) {
-      link_(0, arguments...);
-    }
-  }
-  template <class It, class = only_iterators<It>>
-  constexpr void append_(It from, It upto) {
-    insert_(0, from, upto);
-  }
-  /// Puts elements in front of another one, and gives the place of the first of
-  /// them.
-  template <class It> constexpr size_t insert_(size_t next, It from, It upto) {
-    const size_t before = prev_[next];
-    for (; from != upto; ++from) {
-      link_(next, *from);
-    }
-    return next_[before];
-  }
-  template <class Range>
-  constexpr size_t insert_range_(size_t next, Range &&range) {
-    const size_t before = prev_[next];
-    for (auto &&element : range) {
-      link_(next, static_cast<decltype(element) &&>(element));
-    }
-    return next_[before];
-  }
-  constexpr size_t insert_(size_t next, size_t count, const T &value) {
-    const size_t before = prev_[next];
-    for (; count > 0; --count) {
-      link_(next, value);
-    }
-    return next_[before];
-  }
-  /// Takes the elements from one place up to another one out of a list, which
-  /// may be this one, and puts them in front of the element at next.
-  constexpr void splice_(size_t next, linked &other, size_t from, size_t upto) {
-    if (from == upto || (&other == this && (next == from || next == upto))) {
-      return;
-    }
-    if (&other == this) {
-      const size_t last = prev_[upto];
-      join_(prev_[from], upto);
-      join_(prev_[next], from);
-      join_(last, next);
-      return;
-    }
-    while (from != upto) {
-      const size_t following = other.next_[from];
-      link_(next, static_cast<T &&>(other.item_(from)));
-      other.unlink_(from);
-      from = following;
-    }
-  }
-};
-
-} // namespace ctc::detail
-
-#endif
-
-namespace ctc {
-
-namespace detail {
-struct forward_list_kind;
-template <class Self, class T, size_t N>
-using forward_list_with_front =
-    constructors<owned<linked<forward_list_kind, Self, T, N, one_way>, T>>;
-} // namespace detail
-
-/// std::forward_list with room for N elements inside itself. It knows its size.
-///
-/// Two lists with the same elements are the same template argument if the same
-/// operations made them. ctc::shrunk() makes one that only depends on the
-/// elements.
-CTC_EXPORT template <class T, size_t N>
-struct forward_list
-    : detail::forward_list_with_front<forward_list<T, N>, T, N> {
-  using base = detail::forward_list_with_front<forward_list<T, N>, T, N>;
-  using base::base;
-  using typename base::const_iterator;
-  using typename base::iterator;
-  using base::operator=;
-
-  forward_list() = default;
-  /// From a list with another capacity.
-  template <size_t M, class = detail::when<(M != N)>>
-  constexpr explicit forward_list(const forward_list<T, M> &other)
-      : forward_list(other.begin(), other.end()) {}
-  /// A copy with another capacity.
-  template <size_t M> constexpr forward_list<T, M> with_capacity() const {
-    return {this->begin(), this->end()};
-  }
-
-  /// The place in front of the first element, behind which something can be
-  /// put.
-  constexpr iterator before_begin() noexcept { return {this, N + 1}; }
-  constexpr const_iterator before_begin() const noexcept {
-    return {this, N + 1};
-  }
-  constexpr const_iterator cbefore_begin() const noexcept {
-    return before_begin();
-  }
-
-  template <class... Arguments>
-  constexpr iterator emplace_after(const_iterator where,
-                                   Arguments &&...arguments) {
-    return {this, this->link_(behind(where),
-                              static_cast<Arguments &&>(arguments)...)};
-  }
-  constexpr iterator insert_after(const_iterator where, const T &value) {
-    return emplace_after(where, value);
-  }
-  constexpr iterator insert_after(const_iterator where, T &&value) {
-    return emplace_after(where, static_cast<T &&>(value));
-  }
-  constexpr iterator insert_after(const_iterator where, size_t count,
-                                  const T &value) {
-    const size_t next = behind(where);
-    this->insert_(next, count, value);
-    return count == 0 ? iterator(this, where.place)
-                      : iterator(this, this->prev_[next]);
-  }
-  template <class It, class = detail::only_iterators<It>>
-  constexpr iterator insert_after(const_iterator where, It from, It upto) {
-    const size_t next = behind(where), before = this->size_;
-    this->insert_(next, from, upto);
-    return before == this->size_ ? iterator(this, where.place)
-                                 : iterator(this, this->prev_[next]);
-  }
-  constexpr iterator insert_after(const_iterator where,
-                                  std::initializer_list<T> list) {
-    return insert_after(where, list.begin(), list.end());
-  }
-  template <class Range>
-  constexpr iterator insert_range_after(const_iterator where, Range &&range) {
-    const size_t next = behind(where), before = this->size_;
-    this->insert_range_(next, static_cast<Range &&>(range));
-    return before == this->size_ ? iterator(this, where.place)
-                                 : iterator(this, this->prev_[next]);
-  }
-  template <class Range> constexpr void prepend_range(Range &&range) {
-    this->insert_range_(this->next_[0], static_cast<Range &&>(range));
-  }
-  constexpr iterator erase_after(const_iterator where) {
-    this->unlink_(behind(where));
-    return {this, behind(where)};
-  }
-  constexpr iterator erase_after(const_iterator where, const_iterator upto) {
-    while (behind(where) != upto.place) {
-      this->unlink_(behind(where));
-    }
-    return {this, upto.place};
-  }
-
-  /// Moves elements from another list behind a place in this one. Elements live
-  /// inside their list, so iterators only follow them when both lists are the
-  /// same one.
-  constexpr void splice_after(const_iterator where, forward_list &other) {
-    splice_after(where, other, other.before_begin(), other.end());
-  }
-  constexpr void splice_after(const_iterator where, forward_list &&other) {
-    splice_after(where, other);
-  }
-  constexpr void splice_after(const_iterator where, forward_list &other,
-                              const_iterator before) {
-    const_iterator next = before;
-    ++next;
-    splice_after(where, other, before, ++next);
-  }
-  constexpr void splice_after(const_iterator where, forward_list &&other,
-                              const_iterator before) {
-    splice_after(where, other, before);
-  }
-  constexpr void splice_after(const_iterator where, forward_list &other,
-                              const_iterator before, const_iterator upto) {
-    this->splice_(behind(where), other, other.behind(before), upto.place);
-  }
-  constexpr void splice_after(const_iterator where, forward_list &&other,
-                              const_iterator before, const_iterator upto) {
-    splice_after(where, other, before, upto);
-  }
-
-private:
-  constexpr size_t behind(const_iterator where) const {
-    return this->next_[where.place > N ? 0 : where.place];
-  }
-};
-
-template <class T, class... More>
-forward_list(T, More...) -> forward_list<T, 1 + sizeof...(More)>;
-
-} // namespace ctc
-
-#endif
-#ifndef CTC_LIST_HPP
-#define CTC_LIST_HPP
-
-
-namespace ctc {
-
-namespace detail {
-struct list_kind;
-template <class Self, class T, size_t N>
-using list_with_ends =
-    constructors<owned<linked<list_kind, Self, T, N, two_ways>, T>>;
-} // namespace detail
-
-/// std::list with room for N elements inside itself.
-///
-/// Two lists with the same elements are the same template argument if the same
-/// operations made them. ctc::shrunk() makes one that only depends on the
-/// elements.
-CTC_EXPORT template <class T, size_t N>
-struct list : detail::list_with_ends<list<T, N>, T, N> {
-  using base = detail::list_with_ends<list<T, N>, T, N>;
-  using base::base;
-  using typename base::const_iterator;
-  using typename base::iterator;
-  using base::operator=;
-
-  list() = default;
-  /// From a list with another capacity.
-  template <size_t M, class = detail::when<(M != N)>>
-  constexpr explicit list(const list<T, M> &other)
-      : list(other.begin(), other.end()) {}
-  /// A copy with another capacity.
-  template <size_t M> constexpr list<T, M> with_capacity() const {
-    return {this->begin(), this->end()};
-  }
-
-  constexpr T &back() { return this->item_(this->prev_[0]); }
-  constexpr const T &back() const { return this->item_(this->prev_[0]); }
-  template <class... Arguments>
-  constexpr T &emplace_back(Arguments &&...arguments) {
-    return this->item_(this->link_(0, static_cast<Arguments &&>(arguments)...));
-  }
-  constexpr void pop_back() { this->unlink_(this->prev_[0]); }
-
-  template <class... Arguments>
-  constexpr iterator emplace(const_iterator where, Arguments &&...arguments) {
-    return {this,
-            this->link_(where.place, static_cast<Arguments &&>(arguments)...)};
-  }
-  using base::insert;
-  constexpr iterator insert(const_iterator where, size_t count,
-                            const T &value) {
-    return {this, this->insert_(where.place, count, value)};
-  }
-  template <class It, class = detail::only_iterators<It>>
-  constexpr iterator insert(const_iterator where, It from, It upto) {
-    return {this, this->insert_(where.place, from, upto)};
-  }
-  template <class Range>
-  constexpr iterator insert_range(const_iterator where, Range &&range) {
-    return {this,
-            this->insert_range_(where.place, static_cast<Range &&>(range))};
-  }
-  using base::erase;
-  constexpr iterator erase(const_iterator from, const_iterator upto) {
-    while (from != upto) {
-      this->unlink_((from++).place);
-    }
-    return {this, upto.place};
-  }
-
-  /// Moves elements from another list to a place in this one. Elements live
-  /// inside their list, so iterators only follow them when both lists are the
-  /// same one.
-  constexpr void splice(const_iterator where, list &other) {
-    splice(where, other, other.begin(), other.end());
-  }
-  constexpr void splice(const_iterator where, list &&other) {
-    splice(where, other);
-  }
-  constexpr void splice(const_iterator where, list &other, const_iterator one) {
-    const_iterator next = one;
-    splice(where, other, one, ++next);
-  }
-  constexpr void splice(const_iterator where, list &&other,
-                        const_iterator one) {
-    splice(where, other, one);
-  }
-  constexpr void splice(const_iterator where, list &other, const_iterator from,
-                        const_iterator upto) {
-    this->splice_(where.place, other, from.place, upto.place);
-  }
-  constexpr void splice(const_iterator where, list &&other, const_iterator from,
-                        const_iterator upto) {
-    splice(where, other, from, upto);
-  }
-};
-
-template <class T, class... More>
-list(T, More...) -> list<T, 1 + sizeof...(More)>;
-
-} // namespace ctc
-
-#endif
-#ifndef CTC_SET_HPP
-#define CTC_SET_HPP
-
-// Elements that are always sorted by their keys: what set, map and their
-// relatives are made of.
-#ifndef CTC_SORTED_HPP
-#define CTC_SORTED_HPP
-
-// What sorted and hashed containers share: everything that follows from finding
-// the place of a key.
-#ifndef CTC_KEYED_HPP
-#define CTC_KEYED_HPP
-
-// How a container keeps an order, a hash or an equality.
-#ifndef CTC_FUNCTION_OF_HPP
-#define CTC_FUNCTION_OF_HPP
-
-
-namespace ctc::detail {
-
-/// Keeps a function object, or makes a new one each time if it has nothing to
-/// keep.
-template <class Function, int Which = 0,
-          bool Keeps = !(__is_empty(Function) && __is_constructible(Function))>
-struct function_of {
-  function_of() = default;
-  constexpr function_of(const Function & /*all of them are alike*/) {}
-  static constexpr Function get_() { return Function(); }
-};
-template <class Function, int Which> struct function_of<Function, Which, true> {
-  Function function_;
-  constexpr function_of() : function_() {}
-  constexpr function_of(const Function &function) : function_(function) {}
-  constexpr const Function &get_() const { return function_; }
-};
-
-} // namespace ctc::detail
-
-#endif
-
-namespace ctc::detail {
-
-/// Whether an order, a hash or an equality also takes other types than the key.
-template <class Function, class = void>
-inline constexpr bool is_transparent = false;
-template <class Function>
-inline constexpr bool is_transparent<
-    Function,
-    decltype(void(static_cast<typename Function::is_transparent *>(nullptr)))> =
-    true;
-
-/// The place of a key: where its element is, or where it would have to be.
-struct spot {
-  size_t at;
-  bool taken;
-  size_t hash = 0;
-};
-
-/// An element that was taken out of a container, and that another one can take.
-template <class Key, class T> struct node {
-  using value_type = T;
-  using key_type = Key;
-  vector<T, 1> element_;
-
-  constexpr node() = default;
-  constexpr explicit node(T &&element) {
-    element_.push_back(static_cast<T &&>(element));
-  }
-  [[nodiscard]] constexpr bool empty() const noexcept {
-    return element_.empty();
-  }
-  constexpr explicit operator bool() const noexcept {
-    return !element_.empty();
-  }
-  constexpr T &value() { return element_.front(); }
-  constexpr const T &value() const { return element_.front(); }
-  template <class Element = T> constexpr auto &key() {
-    return element_.front().first;
-  }
-  template <class Element = T> constexpr auto &mapped() {
-    return element_.front().second;
-  }
-};
-
-/// Several says whether elements with the same key are allowed. The elements of
-/// a set are their own keys.
-template <class Base, class Self, class Key, class T, bool Several>
-struct keyed : Base {
-  using key_type = Key;
-  using iterator = typename Base::iterator;
-  using const_iterator = typename Base::const_iterator;
-  using node_type = node<Key, T>;
-  using insertion = choose<Several, iterator, pair<iterator, bool>>;
-  struct insert_return_type {
-    iterator position;
-    bool inserted;
-    node_type node;
-  };
-  template <class K>
-  using only_keys = when<!__is_constructible(const_iterator, const K &)>;
-
-  static constexpr const Key &key_of_(const Key &key) noexcept { return key; }
-  template <class Element, class = when<!is_same<Element, Key>>>
-  static constexpr const Key &key_of_(const Element &element) noexcept {
-    return element.first;
-  }
-
-  constexpr insertion insert(const T &element) {
-    return put_(key_of_(element), element);
-  }
-  constexpr insertion insert(T &&element) {
-    return put_(key_of_(element), static_cast<T &&>(element));
-  }
-  constexpr iterator insert(const_iterator hint, const T &element) {
-    return put_near_(hint, key_of_(element), element);
-  }
-  constexpr iterator insert(const_iterator hint, T &&element) {
-    return put_near_(hint, key_of_(element), static_cast<T &&>(element));
-  }
-  template <class It, class = only_iterators<It>>
-  constexpr void insert(It from, It upto) {
-    this->me().template insert_many_<false>(from, upto);
-  }
-  constexpr void insert(std::initializer_list<T> list) {
-    insert(list.begin(), list.end());
-  }
-  template <class Range> constexpr void insert_range(Range &&range) {
-    for (auto &&element : range) {
-      emplace(static_cast<decltype(element) &&>(element));
-    }
-  }
-  template <class... Arguments>
-  constexpr insertion emplace(Arguments &&...arguments) {
-    T made = make<T>(static_cast<Arguments &&>(arguments)...);
-    return put_(key_of_(made), static_cast<T &&>(made));
-  }
-  template <class... Arguments>
-  constexpr iterator emplace_hint(const_iterator hint,
-                                  Arguments &&...arguments) {
-    T made = make<T>(static_cast<Arguments &&>(arguments)...);
-    return put_near_(hint, key_of_(made), static_cast<T &&>(made));
-  }
-  constexpr Self &operator=(std::initializer_list<T> list) {
-    this->me().clear();
-    insert(list);
-    return this->me();
-  }
-
-  constexpr iterator erase(const_iterator where) {
-    const_iterator next = where;
-    return this->me().erase(where, ++next);
-  }
-  template <class K = Key, class = only_keys<K>>
-  constexpr size_t erase(const K &key) {
-    const size_t before = this->me().size();
-    const auto found = this->me().equal_range(key);
-    this->me().erase(found.first, found.second);
-    return before - this->me().size();
-  }
-  template <class K = Key> constexpr bool contains(const K &key) const {
-    return this->me().find(key) != this->me().end();
-  }
-  template <class K = Key> constexpr size_t count(const K &key) const {
-    if constexpr (!Several) {
-      return contains(key);
-    }
-    const auto found = this->me().equal_range(key);
-    size_t number = 0;
-    for (auto it = found.first; it != found.second; ++it) {
-      ++number;
-    }
-    return number;
-  }
-
-  constexpr node_type extract(const_iterator where) {
-    node_type taken(static_cast<T &&>(this->me().changeable_(where)));
-    erase(where);
-    return taken;
-  }
-  template <class K = Key, class = only_keys<K>>
-  constexpr node_type extract(const K &key) {
-    const const_iterator found = this->me().find(key);
-    return found == this->me().cend() ? node_type() : extract(found);
-  }
-  constexpr choose<Several, iterator, insert_return_type>
-  insert(node_type &&from) {
-    if constexpr (Several) {
-      return from.empty() ? this->me().end()
-                          : insert(static_cast<T &&>(from.value()));
-    } else {
-      if (from.empty()) {
-        return {this->me().end(), false, node_type()};
-      }
-      const insertion made = insert(static_cast<T &&>(from.value()));
-      if (made.second) {
-        return {made.first, true, node_type()};
-      }
-      return {made.first, false, static_cast<node_type &&>(from)};
-    }
-  }
-  constexpr iterator insert(const_iterator hint, node_type &&from) {
-    return from.empty() ? this->me().end()
-                        : insert(hint, static_cast<T &&>(from.value()));
-  }
-  /// Takes all elements of another container that this one doesn't have
-  /// already.
-  template <class Other> constexpr void merge(Other &&other) {
-    for (auto it = other.cbegin(); it != other.cend();) {
-      if (!Several && contains(bare<Other>::key_of_(*it))) {
-        ++it;
-      } else {
-        insert(static_cast<T &&>(other.changeable_(it)));
-        it = other.erase(it);
-      }
-    }
-  }
-
-  template <class K, class... Arguments>
-  constexpr insertion put_(const K &key, Arguments &&...arguments) {
-    const spot found = this->me().spot_(key);
-    if constexpr (Several) {
-      return this->me().make_at_(found,
-                                 static_cast<Arguments &&>(arguments)...);
-    } else {
-      if (found.taken) {
-        return {this->me().iterator_at_(found.at), false};
-      }
-      return {
-          this->me().make_at_(found, static_cast<Arguments &&>(arguments)...),
-          true};
-    }
-  }
-  template <class... Arguments>
-  constexpr iterator put_near_([[maybe_unused]] const_iterator hint,
-                               const Key &key, Arguments &&...arguments) {
-    if constexpr (Several) {
-      return this->me().make_at_(this->me().spot_near_(hint, key),
-                                 static_cast<Arguments &&>(arguments)...);
-    } else {
-      return put_(key, static_cast<Arguments &&>(arguments)...).first;
-    }
-  }
-};
-
-/// What a container has whose keys belong to exactly one value each.
-template <class Base, class Key, class T> struct mapping : Base {
-  using mapped_type = decltype(T::second);
-  using typename Base::const_iterator;
-  using typename Base::iterator;
-  template <class K> using only_keys = typename Base::template only_keys<K>;
-
-  template <class K = Key> constexpr mapped_type &at(const K &key) {
-    const auto found = this->me().find(key);
-    CTC_REQUIRE(found != this->me().end(),
-                "ctc: there is no element with this key");
-    return found->second;
-  }
-  template <class K = Key> constexpr const mapped_type &at(const K &key) const {
-    const auto found = this->me().find(key);
-    CTC_REQUIRE(found != this->me().end(),
-                "ctc: there is no element with this key");
-    return found->second;
-  }
-  template <class K = Key> constexpr mapped_type &operator[](K &&key) {
-    return this->put_(key, static_cast<K &&>(key)).first->second;
-  }
-  template <class K = Key, class... Arguments, class = only_keys<K>>
-  constexpr pair<iterator, bool> try_emplace(K &&key,
-                                             Arguments &&...arguments) {
-    return this->put_(key, static_cast<K &&>(key),
-                      static_cast<Arguments &&>(arguments)...);
-  }
-  template <class K = Key, class... Arguments>
-  constexpr iterator try_emplace(const_iterator /*hint*/, K &&key,
-                                 Arguments &&...arguments) {
-    return this
-        ->put_(key, static_cast<K &&>(key),
-               static_cast<Arguments &&>(arguments)...)
-        .first;
-  }
-  template <class K = Key, class V = mapped_type, class = only_keys<K>>
-  constexpr pair<iterator, bool> insert_or_assign(K &&key, V &&value) {
-    const auto found = this->me().find(key);
-    if (found == this->me().end()) {
-      return this->put_(key, static_cast<K &&>(key), static_cast<V &&>(value));
-    }
-    found->second = static_cast<V &&>(value);
-    return {found, false};
-  }
-  template <class K = Key, class V = mapped_type>
-  constexpr iterator insert_or_assign(const_iterator /*hint*/, K &&key,
-                                      V &&value) {
-    return insert_or_assign(static_cast<K &&>(key), static_cast<V &&>(value))
-        .first;
-  }
-};
-
-/// The base of a container with keys: a set, a map with one value for each key,
-/// or one with several.
-template <class Base, class Self, class Key, class T, bool Several>
-using with_keys =
-    choose<Several || is_same<Key, T>, keyed<Base, Self, Key, T, Several>,
-           mapping<keyed<Base, Self, Key, T, Several>, Key, T>>;
-
-} // namespace ctc::detail
-
-#endif
-
-namespace ctc::detail {
-
-template <class Kind, class Self, class Key, class T, class Row>
-using sorted_base =
-    reversible<Kind, Self, T,
-               choose<is_same<Key, T>, typename Row::const_iterator,
-                      typename Row::iterator>,
-               typename Row::const_iterator>;
-
-/// The elements lie side by side in a Row, so that a search is fast and all
-/// that depends on their order is simple. What it costs is that others have to
-/// move when one comes or goes.
-template <class Kind, class Self, class Key, class T, class Row, class Compare,
-          bool Several>
-struct sorted
-    : with_keys<sorted_base<Kind, Self, Key, T, Row>, Self, Key, T, Several>,
-      function_of<Compare> {
-  using core =
-      with_keys<sorted_base<Kind, Self, Key, T, Row>, Self, Key, T, Several>;
-  using key_compare = Compare;
-  using typename core::const_iterator;
-  using typename core::iterator;
-  /// Compares elements by their keys.
-  struct value_compare {
-    Compare compare;
-    constexpr bool operator()(const T &a, const T &b) const {
-      return compare(sorted::key_of_(a), sorted::key_of_(b));
-    }
-  };
-  /// A key as the order takes it: any type if it says so, else a key.
-  template <class K>
-  using asked =
-      choose<is_transparent<Compare> || is_same<K, Key>, const K &, const Key>;
-
-  Row elements_{};
-
-  sorted() = default;
-  constexpr explicit sorted(const Compare &compare)
-      : function_of<Compare>(compare) {}
-  template <class It, class = only_iterators<It>>
-  constexpr sorted(It from, It upto, const Compare &compare = Compare())
-      : function_of<Compare>(compare) {
-    this->insert(from, upto);
-  }
-  constexpr sorted(std::initializer_list<T> list,
-                   const Compare &compare = Compare())
-      : function_of<Compare>(compare) {
-    this->insert(list);
-  }
-  template <class Tag, class Range, class = when<is_range_tag<Tag>>>
-  constexpr sorted(Tag /*from_range*/, Range &&range,
-                   const Compare &compare = Compare())
-      : function_of<Compare>(compare) {
-    this->insert_range(static_cast<Range &&>(range));
-  }
-  using core::operator=;
-
-  constexpr iterator begin() noexcept { return elements_.begin(); }
-  constexpr const_iterator begin() const noexcept { return elements_.begin(); }
-  constexpr iterator end() noexcept { return elements_.end(); }
-  constexpr const_iterator end() const noexcept { return elements_.end(); }
-  /// The elements lie side by side, which those of std don't.
-  constexpr iterator data() noexcept { return begin(); }
-  constexpr const_iterator data() const noexcept { return begin(); }
-  constexpr size_t size() const noexcept { return elements_.size_; }
-  static constexpr size_t capacity() noexcept { return Row::capacity(); }
-  constexpr void clear() noexcept { elements_.clear(); }
-  constexpr Compare key_comp() const { return this->get_(); }
-  constexpr value_compare value_comp() const { return {this->get_()}; }
-
-  template <class K = Key> constexpr iterator lower_bound(const K &key) {
-    return iterator_at_(bound_<false>(key));
-  }
-  template <class K = Key>
-  constexpr const_iterator lower_bound(const K &key) const {
-    return iterator_at_(bound_<false>(key));
-  }
-  template <class K = Key> constexpr iterator upper_bound(const K &key) {
-    return iterator_at_(bound_<true>(key));
-  }
-  template <class K = Key>
-  constexpr const_iterator upper_bound(const K &key) const {
-    return iterator_at_(bound_<true>(key));
-  }
-  template <class K = Key>
-  constexpr pair<iterator, iterator> equal_range(const K &key) {
-    return {lower_bound(key), upper_bound(key)};
-  }
-  template <class K = Key>
-  constexpr pair<const_iterator, const_iterator>
-  equal_range(const K &key) const {
-    return {lower_bound(key), upper_bound(key)};
-  }
-  template <class K = Key> constexpr iterator find(const K &key) {
-    const spot found = spot_<K, false>(key);
-    return iterator_at_(found.taken ? found.at : elements_.size_);
-  }
-  template <class K = Key> constexpr const_iterator find(const K &key) const {
-    const spot found = spot_<K, false>(key);
-    return iterator_at_(found.taken ? found.at : elements_.size_);
-  }
-
-  using core::erase;
-  constexpr iterator erase(const_iterator from, const_iterator upto) {
-    return elements_.erase(from, upto);
-  }
-  template <class Condition> constexpr void erase_those_(Condition &condition) {
-    elements_.erase_those_(condition);
-  }
-
-  constexpr iterator iterator_at_(size_t at) {
-    return begin() + static_cast<ptrdiff_t>(at);
-  }
-  constexpr const_iterator iterator_at_(size_t at) const {
-    return begin() + static_cast<ptrdiff_t>(at);
-  }
-  constexpr T &changeable_(const_iterator where) {
-    return elements_.element_(elements_.number_of_(where));
-  }
-  constexpr const Key &key_(size_t at) const {
-    return this->key_of_(elements_.element_(at));
-  }
-
-  /// The number of elements in front of a key. Behind says whether those with
-  /// the same key belong to them.
-  template <bool Behind, class K> constexpr size_t bound_(const K &key) const {
-    asked<K> wanted(key);
-    const auto &compare = this->get_();
-    const auto &all = elements_.places_.items;
-    size_t at = 0;
-    // No branch depends on the elements, because nobody could foresee it.
-    for (size_t rest = elements_.size_, half = (rest + 1) / 2; rest > 0;
-         rest -= half, half = (rest + 1) / 2) {
-      at += (Behind ? !compare(wanted, this->key_of_(all[at + half - 1]))
-                    : compare(this->key_of_(all[at + half - 1]), wanted))
-                ? half
-                : 0;
-    }
-    return at;
-  }
-  template <class K, bool Behind = Several>
-  constexpr spot spot_(const K &key) const {
-    const size_t at = bound_<Behind>(key);
-    asked<K> wanted(key);
-    return {at,
-            !Behind && at < elements_.size_ && !this->get_()(wanted, key_(at))};
-  }
-  /// The spot in front of a hint, or the nearest one that the order allows.
-  constexpr spot spot_near_(const_iterator hint, const Key &key) const {
-    const size_t at = elements_.number_of_(hint);
-    if (at < elements_.size_ && this->get_()(key_(at), key)) {
-      return {bound_<false>(key), false};
-    }
-    if (at > 0 && this->get_()(key, key_(at - 1))) {
-      return {bound_<true>(key), false};
-    }
-    return {at, false};
-  }
-  template <class... Arguments>
-  constexpr iterator make_at_(const spot &where, Arguments &&...arguments) {
-    elements_.emplace_at_(where.at, static_cast<Arguments &&>(arguments)...);
-    return iterator_at_(where.at);
-  }
-
-  /// Puts elements behind the others and sorts them all at once. Where only one
-  /// of each key is allowed, the first one stays, or takes the value of the
-  /// later ones.
-  template <bool Overwrite, class It>
-  constexpr void insert_many_(It from, It upto) {
-    size_t before = elements_.size_;
-    for (; from != upto; ++from) {
-      if (!elements_.full()) {
-        elements_.emplace_back(*from);
-        continue;
-      }
-      settle_<Overwrite>(
-          before); // there may be room again, or the next one isn't new
-      const T &next = *from;
-      [[maybe_unused]] const auto made = this->insert(next);
-      if constexpr (Overwrite) {
-        made.first->second = next.second;
-      }
-      before = elements_.size_;
-    }
-    settle_<Overwrite>(before);
-  }
-  /// Sorts elements at the end into the others in front of them.
-  template <bool Overwrite> constexpr void settle_(size_t before) {
-    const size_t count = elements_.size_;
-    while (before < count && (before == 0 || in_order_(before - 1, before))) {
-      ++before;
-    }
-    if (before == count) {
-      return;
-    }
-    const auto less = [this](size_t a, size_t b) {
-      return this->get_()(key_(a - 1), key_(b - 1));
-    };
-    using number = number_upto<Row::capacity()>;
-    number next[Row::capacity() + 1]{};
-    for (size_t i = 1; i < count; ++i) {
-      next[i] = static_cast<number>(i == before ? 0 : i + 1);
-    }
-    size_t rest = before + 1;
-    const size_t others = sort_chain(next, rest, count - before, less);
-    arrange(elements_, next, merge_chains(next, 1, others, less));
-    if constexpr (!Several) {
-      drop_repeated_<Overwrite>();
-    }
-  }
-  constexpr bool in_order_(size_t first, size_t second) const {
-    return Several ? !this->get_()(key_(second), key_(first))
-                   : this->get_()(key_(first), key_(second));
-  }
-  template <bool Overwrite> constexpr void drop_repeated_() {
-    size_t last = 0;
-    for (size_t i = 1; i < elements_.size_; ++i) {
-      const bool is_new = in_order_(last, i);
-      last += is_new ? 1 : 0;
-      if ((is_new || Overwrite) && last != i) {
-        move_element(elements_, last, i);
-      }
-    }
-    elements_.cut_(last + 1);
-  }
-};
-
-} // namespace ctc::detail
-
-#endif
-
-namespace ctc {
-
-namespace detail {
-template <class Compare> struct set_kind;
-template <class Compare> struct multiset_kind;
-} // namespace detail
-
-/// std::set with room for N elements inside itself. Sets with the same elements
-/// are the same template argument.
-CTC_EXPORT template <class Key, size_t N, class Compare = less>
-struct set : detail::sorted<detail::set_kind<Compare>, set<Key, N, Compare>,
-                            Key, Key, vector<Key, N>, Compare, false> {
-  using base = detail::sorted<detail::set_kind<Compare>, set<Key, N, Compare>,
-                              Key, Key, vector<Key, N>, Compare, false>;
-  using base::base;
-  using base::operator=;
-  set() = default;
-  /// A copy with another capacity.
-  template <size_t M> constexpr set<Key, M, Compare> with_capacity() const {
-    return {this->begin(), this->end(), this->get_()};
-  }
-};
-
-/// std::multiset with room for N elements inside itself.
-CTC_EXPORT template <class Key, size_t N, class Compare = less>
-struct multiset
-    : detail::sorted<detail::multiset_kind<Compare>, multiset<Key, N, Compare>,
-                     Key, Key, vector<Key, N>, Compare, true> {
-  using base =
-      detail::sorted<detail::multiset_kind<Compare>, multiset<Key, N, Compare>,
-                     Key, Key, vector<Key, N>, Compare, true>;
-  using base::base;
-  using base::operator=;
-  multiset() = default;
-  /// A copy with another capacity.
-  template <size_t M>
-  constexpr multiset<Key, M, Compare> with_capacity() const {
-    return {this->begin(), this->end(), this->get_()};
-  }
-};
-
-template <class T, class... More>
-set(T, More...) -> set<T, 1 + sizeof...(More)>;
-template <class T, class... More>
-multiset(T, More...) -> multiset<T, 1 + sizeof...(More)>;
-
-} // namespace ctc
-
-#endif
-#ifndef CTC_MAP_HPP
-#define CTC_MAP_HPP
-
-
-namespace ctc {
-
-namespace detail {
-template <class Compare> struct map_kind;
-template <class Compare> struct multimap_kind;
-} // namespace detail
-
-/// std::map with room for N elements inside itself. Maps with the same elements
-/// are the same template argument.
-CTC_EXPORT template <class Key, class Value, size_t N, class Compare = less>
-struct map : detail::sorted<detail::map_kind<Compare>,
-                            map<Key, Value, N, Compare>, Key, pair<Key, Value>,
-                            vector<pair<Key, Value>, N>, Compare, false> {
-  using base =
-      detail::sorted<detail::map_kind<Compare>, map<Key, Value, N, Compare>,
-                     Key, pair<Key, Value>, vector<pair<Key, Value>, N>,
-                     Compare, false>;
-  using base::base;
-  using base::operator=;
-  map() = default;
-  /// Of several elements with the same key the last one stays, as if they were
-  /// assigned one after the other.
-  constexpr map(std::initializer_list<pair<Key, Value>> list,
-                const Compare &compare = Compare())
-      : base(compare) {
-    this->template insert_many_<true>(list.begin(), list.end());
-  }
-  /// A copy with another capacity.
-  template <size_t M>
-  constexpr map<Key, Value, M, Compare> with_capacity() const {
-    return {this->begin(), this->end(), this->get_()};
-  }
-};
-
-/// std::multimap with room for N elements inside itself.
-CTC_EXPORT template <class Key, class Value, size_t N, class Compare = less>
-struct multimap
-    : detail::sorted<detail::multimap_kind<Compare>,
-                     multimap<Key, Value, N, Compare>, Key, pair<Key, Value>,
-                     vector<pair<Key, Value>, N>, Compare, true> {
-  using base =
-      detail::sorted<detail::multimap_kind<Compare>,
-                     multimap<Key, Value, N, Compare>, Key, pair<Key, Value>,
-                     vector<pair<Key, Value>, N>, Compare, true>;
-  using base::base;
-  using base::operator=;
-  using mapped_type = Value;
-  multimap() = default;
-  /// A copy with another capacity.
-  template <size_t M>
-  constexpr multimap<Key, Value, M, Compare> with_capacity() const {
-    return {this->begin(), this->end(), this->get_()};
-  }
-};
-
-} // namespace ctc
-
-#endif
-#ifndef CTC_UNORDERED_SET_HPP
-#define CTC_UNORDERED_SET_HPP
+#ifndef CTC_UNORDERED_MAP_HPP
+#define CTC_UNORDERED_MAP_HPP
 
 // Elements that are found by the hash of their keys: what the unordered
 // containers are made of.
 #ifndef CTC_HASHED_HPP
 #define CTC_HASHED_HPP
 
-#ifndef CTC_HASH_HPP
-#define CTC_HASH_HPP
-
-
-namespace ctc {
-
-namespace detail {
-
-using hash_number = unsigned long long;
-
-/// Spreads what is different in two numbers over all of their bits.
-constexpr hash_number mixed(hash_number a, hash_number b) noexcept {
-  a = (a ^ b) * 0x9E3779B97F4A7C15ULL;
-  return a ^ (a >> 32);
-}
-
-template <class CharT>
-constexpr hash_number letter_number(CharT unit) noexcept {
-  if constexpr (sizeof(CharT) == 1) {
-    return static_cast<unsigned char>(unit);
-  } else {
-    return static_cast<hash_number>(unit);
-  }
-}
-
-/// Eight bytes at a time, in a form that compilers turn into a single load.
-template <class CharT>
-constexpr hash_number hash_of_letters(const CharT *text,
-                                      size_t count) noexcept {
-  hash_number hash = count;
-  if constexpr (sizeof(CharT) == 1) {
-    for (; count >= 8; count -= 8, text += 8) {
-      hash = mixed(
-          hash,
-          letter_number(text[0]) | letter_number(text[1]) << 8 |
-              letter_number(text[2]) << 16 | letter_number(text[3]) << 24 |
-              letter_number(text[4]) << 32 | letter_number(text[5]) << 40 |
-              letter_number(text[6]) << 48 | letter_number(text[7]) << 56);
-    }
-    hash_number rest = 0;
-    for (; count > 0; --count) {
-      rest = rest << 8 | letter_number(text[count - 1]);
-    }
-    return mixed(hash, rest);
-  } else {
-    for (; count > 0; --count) {
-      hash = mixed(hash, letter_number(*text++));
-    }
-    return hash;
-  }
-}
-
-template <class Key>
-inline constexpr bool is_text_key =
-    __is_class(Key) && !is_same<texts::letter_of<Key>, void>;
-/// Whether ctc has a hash for a type. It has none for pointers, as the compiler
-/// doesn't know where they point to.
-template <class Key>
-inline constexpr bool is_hashable =
-    is_whole_number<Key> || __is_enum(Key) || is_text_key<Key>;
-template <class A, class B>
-inline constexpr bool is_hashable<pair<A, B>> =
-    is_hashable<A> && is_hashable<B>;
-
-} // namespace detail
-
-/// Hashes numbers, enums, texts and pairs of those. A key has the same hash
-/// while compiling and at run time.
-CTC_EXPORT struct hash {
-  using is_transparent = void;
-  template <class Key>
-  constexpr size_t operator()(const Key &key) const noexcept {
-    if constexpr (detail::is_whole_number<Key> || __is_enum(Key)) {
-      return static_cast<size_t>(
-          detail::mixed(static_cast<detail::hash_number>(key), 0));
-    } else if constexpr (detail::is_text_key<Key>) {
-      return static_cast<size_t>(
-          detail::hash_of_letters(key.data(), key.size()));
-    } else if constexpr (!detail::is_same<detail::texts::letter_of<Key>,
-                                          void>) {
-      return static_cast<size_t>(detail::hash_of_letters(
-          static_cast<const detail::texts::letter_of<Key> *>(key),
-          detail::texts::length_of<detail::texts::letter_of<Key>>(key)));
-    } else {
-      return static_cast<size_t>(
-          detail::mixed((*this)(key.first), (*this)(key.second)));
-    }
-  }
-};
-
-} // namespace ctc
-
-#endif
 
 namespace ctc::detail {
 
@@ -4971,69 +5139,6 @@ struct hashed : with_keys<hashed_base<Kind, Self, Key, T, Elements>, Self, Key,
 namespace ctc {
 
 namespace detail {
-template <class Hash, class KeyEqual> struct unordered_set_kind;
-template <class Hash, class KeyEqual> struct unordered_multiset_kind;
-} // namespace detail
-
-/// std::unordered_set with room for N elements inside itself. They stay in the
-/// order in which they came.
-CTC_EXPORT template <class Key, size_t N, class Hash = void,
-                     class KeyEqual = equal_to>
-struct unordered_set
-    : detail::hashed<detail::unordered_set_kind<Hash, KeyEqual>,
-                     unordered_set<Key, N, Hash, KeyEqual>, Key, Key, N, Hash,
-                     KeyEqual, false> {
-  using base = detail::hashed<detail::unordered_set_kind<Hash, KeyEqual>,
-                              unordered_set<Key, N, Hash, KeyEqual>, Key, Key,
-                              N, Hash, KeyEqual, false>;
-  using base::base;
-  using base::operator=;
-  unordered_set() = default;
-  /// A copy with another capacity.
-  template <size_t M>
-  constexpr unordered_set<Key, M, Hash, KeyEqual> with_capacity() const {
-    return {this->begin(), this->end(), 0, this->hash_function(),
-            this->key_eq()};
-  }
-};
-
-/// std::unordered_multiset with room for N elements inside itself. They stay in
-/// the order in which they came, those with the same key side by side.
-CTC_EXPORT template <class Key, size_t N, class Hash = void,
-                     class KeyEqual = equal_to>
-struct unordered_multiset
-    : detail::hashed<detail::unordered_multiset_kind<Hash, KeyEqual>,
-                     unordered_multiset<Key, N, Hash, KeyEqual>, Key, Key, N,
-                     Hash, KeyEqual, true> {
-  using base = detail::hashed<detail::unordered_multiset_kind<Hash, KeyEqual>,
-                              unordered_multiset<Key, N, Hash, KeyEqual>, Key,
-                              Key, N, Hash, KeyEqual, true>;
-  using base::base;
-  using base::operator=;
-  unordered_multiset() = default;
-  /// A copy with another capacity.
-  template <size_t M>
-  constexpr unordered_multiset<Key, M, Hash, KeyEqual> with_capacity() const {
-    return {this->begin(), this->end(), 0, this->hash_function(),
-            this->key_eq()};
-  }
-};
-
-template <class T, class... More>
-unordered_set(T, More...) -> unordered_set<T, 1 + sizeof...(More)>;
-template <class T, class... More>
-unordered_multiset(T, More...) -> unordered_multiset<T, 1 + sizeof...(More)>;
-
-} // namespace ctc
-
-#endif
-#ifndef CTC_UNORDERED_MAP_HPP
-#define CTC_UNORDERED_MAP_HPP
-
-
-namespace ctc {
-
-namespace detail {
 template <class Hash, class KeyEqual> struct unordered_map_kind;
 template <class Hash, class KeyEqual> struct unordered_multimap_kind;
 } // namespace detail
@@ -5096,247 +5201,68 @@ struct unordered_multimap
 } // namespace ctc
 
 #endif
-#ifndef CTC_STACK_HPP
-#define CTC_STACK_HPP
-
-// What stack, queue and priority_queue share: they hand on what another
-// container does.
-#ifndef CTC_ADAPTOR_HPP
-#define CTC_ADAPTOR_HPP
-
-
-namespace ctc::detail {
-
-/// The container is public and has the name that it has in std, where it is
-/// protected. Only so an adaptor can be a template argument.
-template <class Kind, class Self, class T, class Container>
-struct adaptor : comparable<Kind, Self> {
-  using container_type = Container;
-  using value_type = T;
-  using size_type = size_t;
-  using reference = T &;
-  using const_reference = const T &;
-  static constexpr bool moves_quietly = noexcept(Container(some<Container>()));
-
-  Container c{};
-
-  adaptor() = default;
-  constexpr explicit adaptor(const Container &container) : c(container) {}
-  constexpr explicit adaptor(Container &&container)
-      : c(static_cast<Container &&>(container)) {}
-  template <class It, class = only_iterators<It>>
-  constexpr adaptor(It from, It upto) : c(from, upto) {}
-  template <class Tag, class Range, class = when<is_range_tag<Tag>>>
-  constexpr adaptor(Tag /*from_range*/, Range &&range) {
-    push_range(static_cast<Range &&>(range));
-  }
-
-  [[nodiscard]] constexpr bool empty() const noexcept { return c.empty(); }
-  /// Whether there is no room for another element.
-  [[nodiscard]] constexpr bool full() const noexcept { return c.full(); }
-  constexpr size_t size() const noexcept { return c.size(); }
-  static constexpr size_t capacity() noexcept { return Container::capacity(); }
-
-  constexpr void push(const T &value) { self().emplace(value); }
-  constexpr void push(T &&value) { self().emplace(static_cast<T &&>(value)); }
-  template <class... Arguments>
-  constexpr decltype(auto) emplace(Arguments &&...arguments) {
-    return c.emplace_back(static_cast<Arguments &&>(arguments)...);
-  }
-  template <class Range> constexpr void push_range(Range &&range) {
-    for (auto &&element : range) {
-      self().emplace(static_cast<decltype(element) &&>(element));
-    }
-  }
-  constexpr void swap(Self &other) noexcept(moves_quietly) {
-    exchange(self(), other);
-  }
-  constexpr const Container &compared_() const noexcept { return c; }
-
-private:
-  constexpr Self &self() noexcept { return static_cast<Self &>(*this); }
-};
-
-} // namespace ctc::detail
-
-#endif
-
-namespace ctc {
-
-namespace detail {
-struct stack_kind;
-}
-
-/// std::stack with room for N elements inside itself.
-CTC_EXPORT template <class T, size_t N, class Container = vector<T, N>>
-struct stack : detail::adaptor<detail::stack_kind, stack<T, N, Container>, T,
-                               Container> {
-  using detail::adaptor<detail::stack_kind, stack<T, N, Container>, T,
-                        Container>::adaptor;
-  stack() = default;
-
-  constexpr T &top() { return this->c.back(); }
-  constexpr const T &top() const { return this->c.back(); }
-  constexpr void pop() { this->c.pop_back(); }
-};
-
-template <class Container>
-stack(Container)
-    -> stack<typename Container::value_type, Container::capacity(), Container>;
-
-} // namespace ctc
-
-#endif
-#ifndef CTC_QUEUE_HPP
-#define CTC_QUEUE_HPP
+#ifndef CTC_UNORDERED_SET_HPP
+#define CTC_UNORDERED_SET_HPP
 
 
 namespace ctc {
 
 namespace detail {
-struct queue_kind;
-struct priority_queue_kind;
+template <class Hash, class KeyEqual> struct unordered_set_kind;
+template <class Hash, class KeyEqual> struct unordered_multiset_kind;
 } // namespace detail
 
-/// std::queue with room for N elements inside itself.
-CTC_EXPORT template <class T, size_t N, class Container = deque<T, N>>
-struct queue : detail::adaptor<detail::queue_kind, queue<T, N, Container>, T,
-                               Container> {
-  using detail::adaptor<detail::queue_kind, queue<T, N, Container>, T,
-                        Container>::adaptor;
-  queue() = default;
-
-  constexpr T &front() { return this->c.front(); }
-  constexpr const T &front() const { return this->c.front(); }
-  constexpr T &back() { return this->c.back(); }
-  constexpr const T &back() const { return this->c.back(); }
-  constexpr void pop() { this->c.pop_front(); }
-};
-
-template <class Container>
-queue(Container)
-    -> queue<typename Container::value_type, Container::capacity(), Container>;
-
-/// std::priority_queue with room for N elements inside itself. As in std, its
-/// largest element is on top.
-CTC_EXPORT template <class T, size_t N, class Compare = less,
-                     class Container = vector<T, N>>
-struct priority_queue
-    : detail::adaptor<detail::priority_queue_kind,
-                      priority_queue<T, N, Compare, Container>, T, Container>,
-      detail::function_of<Compare> {
-  using base =
-      detail::adaptor<detail::priority_queue_kind,
-                      priority_queue<T, N, Compare, Container>, T, Container>;
-  using value_compare = Compare;
-
-  priority_queue() = default;
-  constexpr explicit priority_queue(const Compare &compare)
-      : detail::function_of<Compare>(compare) {}
-  constexpr priority_queue(const Compare &compare, const Container &container)
-      : base(container), detail::function_of<Compare>(compare) {
-    order();
-  }
-  constexpr priority_queue(const Compare &compare, Container &&container)
-      : base(static_cast<Container &&>(container)),
-        detail::function_of<Compare>(compare) {
-    order();
-  }
-  template <class It, class = detail::only_iterators<It>>
-  constexpr priority_queue(It from, It upto, const Compare &compare = Compare())
-      : base(from, upto), detail::function_of<Compare>(compare) {
-    order();
-  }
-  template <class Tag, class Range,
-            class = detail::when<detail::is_range_tag<Tag>>>
-  constexpr priority_queue(Tag /*from_range*/, Range &&range,
-                           const Compare &compare = Compare())
-      : detail::function_of<Compare>(compare) {
-    this->push_range(static_cast<Range &&>(range));
-  }
-
-  constexpr const T &top() const { return this->c.front(); }
-  template <class... Arguments>
-  constexpr void emplace(Arguments &&...arguments) {
-    this->c.emplace_back(static_cast<Arguments &&>(arguments)...);
-    rise(this->c.size() - 1);
-  }
-  constexpr void pop() {
-    CTC_REQUIRE(!this->empty(), "ctc: the container is empty");
-    const size_t last = this->c.size() - 1;
-    if (last > 0) {
-      sink(0, last, static_cast<T &&>(this->c[last]));
-    }
-    this->c.pop_back();
-  }
-
-private:
-  /// Moves an element up until its parent isn't smaller.
-  constexpr void rise(size_t at) {
-    const auto &compare = this->get_();
-    if (at == 0 || !compare(this->c[(at - 1) / 2], this->c[at])) {
-      return;
-    }
-    T one = static_cast<T &&>(this->c[at]);
-    for (; at > 0 && compare(this->c[(at - 1) / 2], one); at = (at - 1) / 2) {
-      this->c[at] = static_cast<T &&>(this->c[(at - 1) / 2]);
-    }
-    this->c[at] = static_cast<T &&>(one);
-  }
-  /// Puts an element into a place that isn't used, and moves it down until no
-  /// child is larger.
-  constexpr void sink(size_t at, size_t size, T one) {
-    const auto &compare = this->get_();
-    for (size_t child = 2 * at + 1; child < size; child = 2 * at + 1) {
-      if (child + 1 < size && compare(this->c[child], this->c[child + 1])) {
-        ++child;
-      }
-      if (!compare(one, this->c[child])) {
-        break;
-      }
-      this->c[at] = static_cast<T &&>(this->c[child]);
-      at = child;
-    }
-    this->c[at] = static_cast<T &&>(one);
-  }
-  constexpr void order() {
-    for (size_t at = this->c.size() / 2; at > 0; --at) {
-      sink(at - 1, this->c.size(), static_cast<T &&>(this->c[at - 1]));
-    }
+/// std::unordered_set with room for N elements inside itself. They stay in the
+/// order in which they came.
+CTC_EXPORT template <class Key, size_t N, class Hash = void,
+                     class KeyEqual = equal_to>
+struct unordered_set
+    : detail::hashed<detail::unordered_set_kind<Hash, KeyEqual>,
+                     unordered_set<Key, N, Hash, KeyEqual>, Key, Key, N, Hash,
+                     KeyEqual, false> {
+  using base = detail::hashed<detail::unordered_set_kind<Hash, KeyEqual>,
+                              unordered_set<Key, N, Hash, KeyEqual>, Key, Key,
+                              N, Hash, KeyEqual, false>;
+  using base::base;
+  using base::operator=;
+  unordered_set() = default;
+  /// A copy with another capacity.
+  template <size_t M>
+  constexpr unordered_set<Key, M, Hash, KeyEqual> with_capacity() const {
+    return {this->begin(), this->end(), 0, this->hash_function(),
+            this->key_eq()};
   }
 };
+
+/// std::unordered_multiset with room for N elements inside itself. They stay in
+/// the order in which they came, those with the same key side by side.
+CTC_EXPORT template <class Key, size_t N, class Hash = void,
+                     class KeyEqual = equal_to>
+struct unordered_multiset
+    : detail::hashed<detail::unordered_multiset_kind<Hash, KeyEqual>,
+                     unordered_multiset<Key, N, Hash, KeyEqual>, Key, Key, N,
+                     Hash, KeyEqual, true> {
+  using base = detail::hashed<detail::unordered_multiset_kind<Hash, KeyEqual>,
+                              unordered_multiset<Key, N, Hash, KeyEqual>, Key,
+                              Key, N, Hash, KeyEqual, true>;
+  using base::base;
+  using base::operator=;
+  unordered_multiset() = default;
+  /// A copy with another capacity.
+  template <size_t M>
+  constexpr unordered_multiset<Key, M, Hash, KeyEqual> with_capacity() const {
+    return {this->begin(), this->end(), 0, this->hash_function(),
+            this->key_eq()};
+  }
+};
+
+template <class T, class... More>
+unordered_set(T, More...) -> unordered_set<T, 1 + sizeof...(More)>;
+template <class T, class... More>
+unordered_multiset(T, More...) -> unordered_multiset<T, 1 + sizeof...(More)>;
 
 } // namespace ctc
 
 #endif
-
-// ctc: compile-time containers. Every C++20 standard container -
-// array, vector, deque, forward_list, list, set/map/multiset/multimap,
-// the four unordered_* containers, stack, queue, priority_queue - plus
-// string and pair, as fixed-capacity constexpr types that stay
-// STRUCTURAL - values built at compile time can be non-type template
-// parameters and can persist to runtime in static storage:
-//
-//   constexpr auto greeting = [] {
-//       ctc::string<32> s;
-//       s.append("Hello, ");
-//       s.append("World!");
-//       return s;
-//   }();
-//   static_assert(greeting == "Hello, World!");
-//
-// The capacity is a template parameter (constexpr allocation cannot
-// escape to runtime in C++20). When the final size is only known
-// after building, use the oversize-then-shrink two-step: build in a
-// generous buffer, then right-size it with shrunk<V>() - the value
-// keeps only the storage it needs:
-//
-//   constexpr auto big = build();              // ctc::vector<int, 1024>
-//   constexpr auto v = ctc::shrunk<big>();     // ctc::vector<int, v.size()>
-//
-// Preconditions (overflowing the capacity, indexing out of range) call
-// a non-constexpr trap: in constant evaluation that is a compile
-// error pointing at the violation, at runtime it aborts. The library
-// is exception-free and warning-clean under -Wall -Wextra -Wconversion.
 
 #endif
