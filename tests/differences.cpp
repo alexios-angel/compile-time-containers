@@ -29,6 +29,11 @@ struct with_insert {
     c.insert(x);
   }
 };
+struct with_bit {
+  template <class C> constexpr void operator()(C &c, int, int x) const {
+    c.set(static_cast<ctc::size_t>(3 * x));
+  }
+};
 struct as_key {
   template <class C> constexpr void operator()(C &c, int, int x) const {
     c.insert({x, 1});
@@ -106,6 +111,7 @@ CHECK(are_in_order<ctc::flat_map<int, int, 7>, as_key>());
 CHECK(are_in_order<ctc::flat_map<int, int, 7>, as_value>());
 CHECK(are_in_order<ctc::flat_multimap<int, int, 7>, as_key>());
 CHECK(are_in_order<ctc::flat_multimap<int, int, 7>, as_value>());
+CHECK(are_noticed<ctc::bitset<140>, with_bit>());
 CHECK(are_noticed<ctc::unordered_set<int, 7>, with_insert>());
 CHECK(are_noticed<ctc::unordered_multiset<int, 7>, with_insert>());
 CHECK(are_noticed<ctc::unordered_map<int, int, 7>, as_key>());

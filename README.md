@@ -125,6 +125,7 @@ See [Install](#install).
 |---|---|
 | a list of things, or you don't know yet | `ctc::vector<T, N>` |
 | exactly N things, always | `ctc::array<T, N>` |
+| N times yes or no | `ctc::bitset<N>` |
 | text | `ctc::string<N>`, and `ctc::string_view` to look at a part of one |
 | to look something up by its name or number | `ctc::map<Key, Value, N>` |
 | to know whether something is there | `ctc::set<Key, N>` |
@@ -299,6 +300,24 @@ std::cout << twenty << "\n"; // 20
 ```
 
 At run time it needs no memory as long as the function is no larger than three pointers.
+
+### Cross out numbers
+
+```c++
+constexpr auto primes = [] {
+  auto numbers = ctc::bitset<31>().set().reset(0).reset(1);
+  for (size_t n = 2; n * n < numbers.size(); ++n) {
+    for (size_t many = n * n; many < numbers.size(); many += n) {
+      numbers.reset(many);
+    }
+  }
+  return numbers;
+}();
+static_assert(primes.test(29) && !primes.test(27));
+auto others = primes;
+others.flip();
+std::cout << primes.count() << " are prime, " << others.count() << " are not\n"; // 10 are prime, 21 are not
+```
 
 ### Loop, sort and search
 

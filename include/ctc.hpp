@@ -2,6 +2,7 @@
 #define CTC_HPP
 
 #include "ctc/array.hpp"
+#include "ctc/bitset.hpp"
 #include "ctc/cfunction.hpp"
 #include "ctc/deque.hpp"
 #include "ctc/flat_map.hpp"

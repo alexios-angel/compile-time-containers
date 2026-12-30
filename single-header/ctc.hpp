@@ -670,237 +670,11 @@ constexpr auto operator<=>(const array<T, N> &a, const array<T, N> &b)
 } // namespace ctc
 
 #endif
-#ifndef CTC_CFUNCTION_HPP
-#define CTC_CFUNCTION_HPP
+#ifndef CTC_BITSET_HPP
+#define CTC_BITSET_HPP
 
-
-namespace ctc {
-
-CTC_EXPORT template <class Signature> class cfunction;
-
-namespace detail {
-
-template <class R, class... Arguments> struct callable {
-  callable() = default;
-  callable(const callable &) = delete;
-  callable &operator=(const callable &) = delete;
-  CTC_CONSTEXPR_20 virtual R call(Arguments &&...arguments) = 0;
-  CTC_CONSTEXPR_20 virtual void
-  copy_to(cfunction<R(Arguments...)> &other) const = 0;
-  CTC_CONSTEXPR_20 virtual void
-  move_to(cfunction<R(Arguments...)> &other) noexcept = 0;
-  /// GCC 10 can't delete anything by its virtual destructor while compiling, so
-  /// each function deletes itself.
-  CTC_CONSTEXPR_20 virtual void end(bool is_elsewhere) noexcept = 0;
-
-protected:
-  ~callable() = default;
-};
-
-/// What a call gives, if a function can be called with these arguments and
-/// gives something that becomes an R.
-template <class R, class F, class... Arguments>
-auto called_with(int)
-    -> decltype(accepts<R>(some<F &>()(some<Arguments>()...)));
-template <class R, class F, class... Arguments> void called_with(long);
-template <class R> struct result_of {
-  template <class F, class... Arguments>
-  static constexpr bool fits =
-      is_same<decltype(called_with<R, F, Arguments...>(0)), bool>;
-};
-template <class F, class... Arguments>
-auto called(int)
-    -> decltype(static_cast<void>(some<F &>()(some<Arguments>()...)), true);
-template <class F, class... Arguments> void called(long);
-template <> struct result_of<void> {
-  template <class F, class... Arguments>
-  static constexpr bool fits =
-      is_same<decltype(called<F, Arguments...>(0)), bool>;
-};
-
-template <class Member> struct signature_of;
-template <class C, class R, class... Arguments>
-struct signature_of<R (C::*)(Arguments...)> {
-  using type = R(Arguments...);
-};
-template <class C, class R, class... Arguments>
-struct signature_of<R (C::*)(Arguments...) const> {
-  using type = R(Arguments...);
-};
-template <class C, class R, class... Arguments>
-struct signature_of<R (C::*)(Arguments...) noexcept> {
-  using type = R(Arguments...);
-};
-template <class C, class R, class... Arguments>
-struct signature_of<R (C::*)(Arguments...) const noexcept> {
-  using type = R(Arguments...);
-};
-
-} // namespace detail
-
-/// std::function that also works while compiling, since C++20. There it takes
-/// memory from the compiler, and at run time only if the function is larger
-/// than three pointers.
-CTC_EXPORT template <class R, class... Arguments>
-class cfunction<R(Arguments...)> {
-  using callable = detail::callable<R, Arguments...>;
-  template <class F>
-  using only_functions =
-      detail::when<!detail::is_same<detail::bare<F>, cfunction> &&
-                   detail::result_of<R>::template fits<F, Arguments...>>;
-
-public:
-  using result_type = R;
-
-  constexpr cfunction() noexcept : none_() {}
-  constexpr cfunction(decltype(nullptr)) noexcept : none_() {}
-  template <class F, class = only_functions<F>>
-  CTC_CONSTEXPR_20 cfunction(F function) : none_() {
-    if constexpr (detail::is_pointer<F>) {
-      if (function == nullptr) {
-        return;
-      }
-    }
-    hold(static_cast<F &&>(function));
-  }
-  CTC_CONSTEXPR_20 cfunction(const cfunction &other) : none_() {
-    if (other.function_ != nullptr) {
-      other.function_->copy_to(*this);
-    }
-  }
-  CTC_CONSTEXPR_20 cfunction(cfunction &&other) noexcept : none_() {
-    take(other);
-  }
-  CTC_CONSTEXPR_20 cfunction &operator=(const cfunction &other) {
-    if (this != &other) {
-      *this = cfunction(other);
-    }
-    return *this;
-  }
-  CTC_CONSTEXPR_20 cfunction &operator=(cfunction &&other) noexcept {
-    if (this != &other) {
-      let_go();
-      take(other);
-    }
-    return *this;
-  }
-  CTC_CONSTEXPR_20 ~cfunction() { let_go(); }
-
-  CTC_CONSTEXPR_20 void swap(cfunction &other) noexcept {
-    detail::exchange(*this, other);
-  }
-  friend CTC_CONSTEXPR_20 void swap(cfunction &a, cfunction &b) noexcept {
-    a.swap(b);
-  }
-  constexpr explicit operator bool() const noexcept {
-    return function_ != nullptr;
-  }
-  CTC_CONSTEXPR_20 R operator()(Arguments... arguments) const {
-    CTC_REQUIRE(function_ != nullptr, "ctc: there is no function to call");
-    return function_->call(static_cast<Arguments &&>(arguments)...);
-  }
-  friend constexpr bool operator==(const cfunction &a,
-                                   decltype(nullptr)) noexcept {
-    return !a;
-  }
-  friend constexpr bool operator!=(const cfunction &a,
-                                   decltype(nullptr)) noexcept {
-    return static_cast<bool>(a);
-  }
-#if CTC_STANDARD <= 201703L
-  friend constexpr bool operator==(decltype(nullptr),
-                                   const cfunction &a) noexcept {
-    return !a;
-  }
-  friend constexpr bool operator!=(decltype(nullptr),
-                                   const cfunction &a) noexcept {
-    return static_cast<bool>(a);
-  }
-#endif
-
-private:
-  template <class F> struct holder final : callable {
-    F function;
-    CTC_CONSTEXPR_20 explicit holder(F &&from)
-        : function(static_cast<F &&>(from)) {}
-    CTC_CONSTEXPR_20 explicit holder(const F &from) : function(from) {}
-    CTC_CONSTEXPR_20 R call(Arguments &&...arguments) override {
-      if constexpr (detail::is_same<R, void>) {
-        static_cast<void>(function(static_cast<Arguments &&>(arguments)...));
-      } else {
-        return function(static_cast<Arguments &&>(arguments)...);
-      }
-    }
-    CTC_CONSTEXPR_20 void copy_to(cfunction &other) const override {
-      other.hold(static_cast<F>(function));
-    }
-    CTC_CONSTEXPR_20 void move_to(cfunction &other) noexcept override {
-      other.hold(static_cast<F &&>(function));
-    }
-    CTC_CONSTEXPR_20 void end(bool is_elsewhere) noexcept override {
-      if (is_elsewhere) {
-        delete this;
-      } else {
-        this->~holder();
-      }
-    }
-  };
-
-  template <class F> CTC_CONSTEXPR_20 void hold(F &&function) {
-    if constexpr (sizeof(holder<F>) <= sizeof(room_) &&
-                  alignof(holder<F>) <= alignof(void *) &&
-                  noexcept(::new (CTC_AT(room_))
-                               F{static_cast<F &&>(function)})) {
-      if (!__builtin_is_constant_evaluated()) {
-        function_ =
-            ::new (CTC_AT(room_)) holder<F>(static_cast<F &&>(function));
-        return;
-      }
-    }
-    function_ = new holder<F>(static_cast<F &&>(function));
-  }
-  constexpr bool is_elsewhere() const noexcept {
-    return __builtin_is_constant_evaluated() ||
-           static_cast<const void *>(function_) !=
-               static_cast<const void *>(room_);
-  }
-  CTC_CONSTEXPR_20 void take(cfunction &other) noexcept {
-    if (other.function_ == nullptr) {
-      return;
-    }
-    if (other.is_elsewhere()) {
-      function_ = other.function_;
-      other.function_ = nullptr;
-    } else {
-      other.function_->move_to(*this);
-      other.let_go();
-    }
-  }
-  CTC_CONSTEXPR_20 void let_go() noexcept {
-    if (function_ != nullptr) {
-      function_->end(is_elsewhere());
-      function_ = nullptr;
-    }
-  }
-
-  callable *function_ = nullptr;
-  union {
-    char none_;
-    alignas(void *) unsigned char room_[4 * sizeof(void *)];
-  };
-};
-
-template <class R, class... Arguments>
-cfunction(R (*)(Arguments...)) -> cfunction<R(Arguments...)>;
-template <class F>
-cfunction(F)
-    -> cfunction<typename detail::signature_of<decltype(&F::operator())>::type>;
-
-} // namespace ctc
-
-#endif
-#ifndef CTC_DEQUE_HPP
-#define CTC_DEQUE_HPP
+#ifndef CTC_STRING_HPP
+#define CTC_STRING_HPP
 
 // Elements side by side: what vector, inplace_vector, string and deque are made
 // of.
@@ -2126,6 +1900,1475 @@ struct row : row_base<Kind, Self, T, N, Shape>,
 } // namespace ctc::detail
 
 #endif
+#ifndef CTC_STRING_VIEW_HPP
+#define CTC_STRING_VIEW_HPP
+
+// What a text is: a pointer to letters with a terminator, or anything that has
+// data() and size().
+#ifndef CTC_TEXT_HPP
+#define CTC_TEXT_HPP
+
+
+/// The parts of texts are in a namespace of their own, so that only texts find
+/// its operators.
+namespace ctc::detail::texts {
+
+/// The class that a stream reads as. A stringstream writes as well, and so it
+/// has two classes with the name sentry.
+template <class Stream>
+using reader =
+    typename without_reference<decltype(some<Stream &>().unget())>::type;
+
+#if defined(__GNUC__) || defined(__clang__)
+/// Where a byte is, or a null pointer. This isn't constexpr, because as C++26
+/// GCC would work out the builtin while it reads the program, and add an offset
+/// of the text twice.
+inline const void *first_byte(const void *text, unsigned char byte,
+                              size_t size) noexcept {
+  return __builtin_memchr(text, byte, size);
+}
+#endif
+
+template <class T>
+inline constexpr bool is_narrow = is_whole_number<T> && sizeof(T) == 1;
+
+/// Letters are ordered as if they had no sign.
+template <class CharT> constexpr bool comes_first(CharT a, CharT b) {
+  if constexpr (is_narrow<CharT>) {
+    return static_cast<unsigned char>(a) < static_cast<unsigned char>(b);
+  } else {
+    return a < b;
+  }
+}
+
+/// What ends a word: a blank, a tab or the end of a line.
+template <class CharT> constexpr bool is_blank(CharT unit) {
+  return unit == CharT(' ') || (unit >= CharT('\t') && unit <= CharT('\r'));
+}
+
+template <class CharT> constexpr size_t length_of(const CharT *text) {
+  if constexpr (is_same<CharT, char>) {
+#if defined(__GNUC__) && !defined(__clang__) // it can't work out the length of
+                                             // every text while compiling
+    if (!__builtin_is_constant_evaluated() ||
+        __builtin_constant_p(__builtin_strlen(text)))
+#endif
+    {
+      return __builtin_strlen(text);
+    }
+  }
+  size_t length = 0;
+  while (!(text[length] == CharT())) {
+    ++length;
+  }
+  return length;
+}
+
+/// The type of the letters of a text, or void for everything that isn't one.
+/// The strings of std are texts, too.
+template <class Text, class = void> struct letter {
+  using type = void;
+};
+template <class CharT> struct letter<CharT *> : without_const<CharT> {};
+template <class CharT, size_t M>
+struct letter<CharT[M]> : without_const<CharT> {};
+template <class Text>
+struct letter<Text, when<__is_class(Text) &&
+                         is_pointer<decltype(some<const Text &>().data())> &&
+                         sizeof(some<const Text &>().size()) != 0>>
+    : without_reference<decltype(*some<const Text &>().data())> {};
+template <class Text> using letter_of = typename letter<Text>::type;
+
+template <class CharT, class Text>
+using only_texts = when<is_same<letter_of<Text>, CharT>>;
+/// Texts that know their size, and so aren't pointers.
+template <class CharT, class Text>
+using only_sized_texts =
+    when<__is_class(Text) && is_same<letter_of<Text>, CharT>>;
+
+} // namespace ctc::detail::texts
+
+#endif
+
+namespace ctc {
+
+CTC_EXPORT template <class CharT> struct basic_string_view;
+
+namespace detail {
+struct string_view_kind;
+
+namespace texts {
+
+template <class CharT, class Text>
+constexpr basic_string_view<CharT> view_of(const Text &text) {
+  if constexpr (__is_class(Text)) {
+    return {text.data(), text.size()};
+  } else {
+    return {text, length_of<CharT>(text)};
+  }
+}
+/// A part of a text, for which one or two numbers follow, or as many letters
+/// behind a pointer as the only number says.
+template <class CharT, class Text, class First, class... More>
+constexpr basic_string_view<CharT> view_of(const Text &text, First first,
+                                           More... more) {
+  if constexpr (__is_class(Text) || sizeof...(More) > 0) {
+    return view_of<CharT>(text).substr(static_cast<size_t>(first),
+                                       static_cast<size_t>(more)...);
+  } else {
+    return {text, static_cast<size_t>(first)};
+  }
+}
+
+/// What is searched for: a text or a letter. A letter is kept here, so that
+/// there is a view of it as well.
+template <class CharT> struct wanted {
+  CharT unit{};
+  basic_string_view<CharT> text;
+
+  constexpr wanted(CharT letter) noexcept : unit(letter), text(&unit, 1) {}
+  template <class Text, class = only_texts<CharT, Text>>
+  constexpr wanted(const Text &from) noexcept : text(view_of<CharT>(from)) {}
+  wanted(const wanted &) = delete;
+  wanted &operator=(const wanted &) = delete;
+};
+
+/// All questions that a text answers. Self has data() and size(), and Base is
+/// what it derives from.
+template <class Self, class CharT, class Base> struct questions : Base {
+  using Base::Base;
+  using view_type = basic_string_view<CharT>;
+  static constexpr size_t npos = static_cast<size_t>(-1);
+
+  /// This text as a string_view, which only looks at it.
+  constexpr view_type view() const noexcept {
+    return {this->me().data(), this->me().size()};
+  }
+  /// To std::basic_string_view with any traits. That is found by its shape, so
+  /// that its header isn't needed here.
+  template <template <class, class> class View, class Traits,
+            class = decltype(some<View<CharT, Traits> &>().remove_prefix(0))>
+  constexpr operator View<CharT, Traits>() const noexcept {
+    return View<CharT, Traits>(this->me().data(), this->me().size());
+  }
+
+  constexpr size_t length() const noexcept { return this->me().size(); }
+  /// A part of the text. It is a view, so the text has to live longer than it.
+  constexpr view_type substr(size_t from = 0, size_t count = npos) const {
+    const size_t size = this->me().size();
+    CTC_REQUIRE(from <= size, "ctc: the text ends in front of this position");
+    return {
+        this->me().data() + from,
+        count < size - from ? count : size - from,
+    };
+  }
+  constexpr view_type subview(size_t from = 0, size_t count = npos) const {
+    return substr(from, count);
+  }
+  constexpr size_t copy(CharT *to, size_t count, size_t from = 0) const {
+    const view_type part = substr(from, count);
+    for (size_t i = 0; i < part.size(); ++i) {
+      to[i] = part.data()[i];
+    }
+    return part.size();
+  }
+
+  template <class Text, class = only_texts<CharT, Text>>
+  constexpr int compare(const Text &text) const {
+    return difference(view(), view_of<CharT>(text));
+  }
+  /// Compares a part of this text with another one, which can be followed by
+  /// the numbers that say which part of it is meant.
+  template <class Text, class... Part, class = only_texts<CharT, Text>>
+  constexpr int compare(size_t from, size_t count, const Text &text,
+                        Part... part) const {
+    return difference(substr(from, count), view_of<CharT>(text, part...));
+  }
+
+  /// Whether this text begins with another one.
+  constexpr bool starts_with(const wanted<CharT> &start) const noexcept {
+    return start.text.size() <= length() &&
+           same_bytes(this->me().data(), start.text.data(), start.text.size());
+  }
+  /// Whether this text ends with another one.
+  constexpr bool ends_with(const wanted<CharT> &end) const noexcept {
+    return end.text.size() <= length() &&
+           same_bytes(this->me().data() + (length() - end.text.size()),
+                      end.text.data(), end.text.size());
+  }
+  /// Whether a text or a letter is somewhere in this one.
+  constexpr bool contains(const wanted<CharT> &what) const noexcept {
+    return find(what) != npos;
+  }
+
+  constexpr size_t find(const wanted<CharT> &what,
+                        size_t from = 0) const noexcept {
+    const size_t size = what.text.size();
+    if (size == 0) {
+      return from <= length() ? from : npos;
+    }
+    for (; (from = next_letter(what.text.data()[0], from)) != npos; ++from) {
+      if (length() - from < size) {
+        return npos;
+      }
+      if (size == 1 ||
+          same_bytes(this->me().data() + from, what.text.data(), size)) {
+        return from;
+      }
+    }
+    return npos;
+  }
+  constexpr size_t rfind(const wanted<CharT> &what,
+                         size_t from = npos) const noexcept {
+    if (what.text.size() > length()) {
+      return npos;
+    }
+    for (size_t at = earlier(from, length() - what.text.size()) + 1; at > 0;
+         --at) {
+      if (same_bytes(this->me().data() + (at - 1), what.text.data(),
+                     what.text.size())) {
+        return at - 1;
+      }
+    }
+    return npos;
+  }
+  constexpr size_t find_first_of(const wanted<CharT> &set,
+                                 size_t from = 0) const noexcept {
+    return set.text.size() == 1 ? find(set, from)
+                                : first_with(set.text, from, true);
+  }
+  constexpr size_t find_first_not_of(const wanted<CharT> &set,
+                                     size_t from = 0) const noexcept {
+    return first_with(set.text, from, false);
+  }
+  constexpr size_t find_last_of(const wanted<CharT> &set,
+                                size_t from = npos) const noexcept {
+    return last_with(set.text, from, true);
+  }
+  constexpr size_t find_last_not_of(const wanted<CharT> &set,
+                                    size_t from = npos) const noexcept {
+    return last_with(set.text, from, false);
+  }
+
+  constexpr size_t find(const CharT *text, size_t from, size_t size) const {
+    return find(view_type(text, size), from);
+  }
+  constexpr size_t rfind(const CharT *text, size_t from, size_t size) const {
+    return rfind(view_type(text, size), from);
+  }
+  constexpr size_t find_first_of(const CharT *set, size_t from,
+                                 size_t size) const {
+    return find_first_of(view_type(set, size), from);
+  }
+  constexpr size_t find_first_not_of(const CharT *set, size_t from,
+                                     size_t size) const {
+    return find_first_not_of(view_type(set, size), from);
+  }
+  constexpr size_t find_last_of(const CharT *set, size_t from,
+                                size_t size) const {
+    return find_last_of(view_type(set, size), from);
+  }
+  constexpr size_t find_last_not_of(const CharT *set, size_t from,
+                                    size_t size) const {
+    return find_last_not_of(view_type(set, size), from);
+  }
+
+private:
+  static constexpr size_t earlier(size_t a, size_t b) { return a < b ? a : b; }
+  static constexpr int difference(view_type a, view_type b) {
+    const int found =
+        first_difference(a.data(), b.data(), earlier(a.size(), b.size()));
+    if (found != 0 || a.size() == b.size()) {
+      return found;
+    }
+    return a.size() < b.size() ? -1 : 1;
+  }
+  static constexpr int first_difference(const CharT *a, const CharT *b,
+                                        size_t size) {
+    if (is_narrow<CharT> && !__builtin_is_constant_evaluated()) {
+      return __builtin_memcmp(a, b, size);
+    }
+    for (; size > 0; --size, ++a, ++b) {
+      if (comes_first(*a, *b)) {
+        return -1;
+      }
+      if (comes_first(*b, *a)) {
+        return 1;
+      }
+    }
+    return 0;
+  }
+  constexpr size_t next_letter(CharT unit, size_t from) const {
+    const CharT *const here = this->me().data();
+#if defined(__GNUC__) || defined(__clang__)
+    if constexpr (is_narrow<CharT>) {
+      if (!__builtin_is_constant_evaluated() && from < length()) {
+        const auto *const found = static_cast<const CharT *>(texts::first_byte(
+            here + from, static_cast<unsigned char>(unit), length() - from));
+        return found != nullptr ? static_cast<size_t>(found - here) : npos;
+      }
+    }
+#endif
+    for (; from < length(); ++from) {
+      if (here[from] == unit) {
+        return from;
+      }
+    }
+    return npos;
+  }
+  static constexpr bool is_in(view_type set, CharT unit) {
+    for (const CharT one : set) {
+      if (one == unit) {
+        return true;
+      }
+    }
+    return false;
+  }
+  /// The first letter that is in a set, or the first one that isn't.
+  constexpr size_t first_with(view_type set, size_t from, bool in) const {
+    for (; from < length(); ++from) {
+      if (is_in(set, this->me().data()[from]) == in) {
+        return from;
+      }
+    }
+    return npos;
+  }
+  constexpr size_t last_with(view_type set, size_t from, bool in) const {
+    for (size_t at = from < length() ? from + 1 : length(); at > 0; --at) {
+      if (is_in(set, this->me().data()[at - 1]) == in) {
+        return at - 1;
+      }
+    }
+    return npos;
+  }
+};
+
+/// The type of the letters of two texts that can be compared.
+template <class A, class B>
+using both_letters =
+    when<is_same<letter_of<A>, letter_of<B>> && !is_same<letter_of<A>, void>,
+         letter_of<A>>;
+
+CTC_EXPORT template <class A, class B, class CharT = both_letters<A, B>>
+constexpr bool operator==(const A &a, const B &b) {
+  const basic_string_view<CharT> left = view_of<CharT>(a);
+  const basic_string_view<CharT> right = view_of<CharT>(b);
+  return left.size() == right.size() &&
+         same_bytes(left.data(), right.data(), left.size());
+}
+CTC_EXPORT template <class A, class B, class CharT = both_letters<A, B>>
+constexpr bool operator!=(const A &a, const B &b) {
+  return !(a == b);
+}
+CTC_EXPORT template <class A, class B, class CharT = both_letters<A, B>>
+constexpr bool operator<(const A &a, const B &b) {
+  return view_of<CharT>(a).compare(b) < 0;
+}
+CTC_EXPORT template <class A, class B, class CharT = both_letters<A, B>>
+constexpr bool operator>(const A &a, const B &b) {
+  return view_of<CharT>(a).compare(b) > 0;
+}
+CTC_EXPORT template <class A, class B, class CharT = both_letters<A, B>>
+constexpr bool operator<=(const A &a, const B &b) {
+  return view_of<CharT>(a).compare(b) <= 0;
+}
+CTC_EXPORT template <class A, class B, class CharT = both_letters<A, B>>
+constexpr bool operator>=(const A &a, const B &b) {
+  return view_of<CharT>(a).compare(b) >= 0;
+}
+#if CTC_STANDARD > 201703L
+CTC_EXPORT template <class A, class B, class CharT = both_letters<A, B>>
+constexpr auto operator<=>(const A &a, const B &b) {
+  return view_of<CharT>(a).compare(b) <=> 0;
+}
+#endif
+
+/// Writes a text to a stream of std, with its width and its fill.
+CTC_EXPORT template <class Stream, class Text, class CharT = letter_of<Text>>
+auto operator<<(Stream &out, const Text &text)
+    -> decltype(out.write(static_cast<const CharT *>(text.data()),
+                          out.width())) {
+  const auto size = static_cast<decltype(out.width())>(text.size());
+  auto padding = out.width() > size ? out.width() - size : 0;
+  const bool behind = (out.flags() & Stream::adjustfield) == Stream::left;
+  for (; padding > 0 && !behind; --padding) {
+    out.put(out.fill());
+  }
+  out.write(text.data(), size);
+  for (; padding > 0; --padding) {
+    out.put(out.fill());
+  }
+  out.width(0);
+  return out;
+}
+
+} // namespace texts
+} // namespace detail
+
+/// std::basic_string_view, with all members of the newest standard in every
+/// one. It becomes a std::basic_string_view by itself where one is needed. The
+/// other way has to be written.
+CTC_EXPORT template <class CharT>
+struct basic_string_view
+    : detail::texts::questions<
+          basic_string_view<CharT>, CharT,
+          detail::reversible<detail::string_view_kind, basic_string_view<CharT>,
+                             CharT, const CharT *>> {
+  const CharT *data_ = nullptr;
+  size_t size_ = 0;
+
+  constexpr basic_string_view() = default;
+  constexpr basic_string_view(const CharT *text, size_t size) noexcept
+      : data_(text), size_(size) {}
+  constexpr basic_string_view(const CharT *text)
+      : data_(text), size_(detail::texts::length_of(text)) {}
+  template <class End, class = detail::when<!detail::is_whole_number<End>>>
+  constexpr basic_string_view(const CharT *from, End upto)
+      : data_(from), size_(static_cast<size_t>(upto - from)) {}
+  template <class Text, class = detail::texts::only_sized_texts<CharT, Text>>
+  constexpr explicit basic_string_view(const Text &text)
+      : data_(text.data()), size_(text.size()) {}
+
+  constexpr const CharT *data() const noexcept { return data_; }
+  constexpr size_t size() const noexcept { return size_; }
+  constexpr const CharT *begin() const noexcept { return data_; }
+  constexpr const CharT *end() const noexcept { return data_ + size_; }
+  static constexpr size_t max_size() noexcept {
+    return static_cast<size_t>(-1) / sizeof(CharT) / 2;
+  }
+  constexpr const CharT &operator[](size_t index) const {
+    CTC_REQUIRE(index < size_, "ctc: there is no element with this index");
+    return data_[index];
+  }
+  constexpr const CharT &at(size_t index) const { return (*this)[index]; }
+  constexpr const CharT &front() const { return (*this)[0]; }
+  constexpr const CharT &back() const { return (*this)[size_ - 1]; }
+  constexpr void remove_prefix(size_t count) { *this = this->substr(count); }
+  constexpr void remove_suffix(size_t count) {
+    CTC_REQUIRE(count <= size_, "ctc: the text is shorter than this");
+    size_ -= count;
+  }
+};
+
+template <class Text>
+basic_string_view(const Text &)
+    -> basic_string_view<detail::texts::letter_of<Text>>;
+template <class CharT>
+basic_string_view(const CharT *, size_t) -> basic_string_view<CharT>;
+
+CTC_EXPORT using string_view = basic_string_view<char>;
+CTC_EXPORT using wstring_view = basic_string_view<wchar_t>;
+CTC_EXPORT using u16string_view = basic_string_view<char16_t>;
+CTC_EXPORT using u32string_view = basic_string_view<char32_t>;
+#ifdef __cpp_char8_t
+CTC_EXPORT using u8string_view = basic_string_view<char8_t>;
+#endif
+
+} // namespace ctc
+
+#endif
+
+namespace ctc {
+
+CTC_EXPORT template <class CharT, size_t N> struct basic_string;
+
+namespace detail {
+struct string_kind;
+template <class Self, class CharT, size_t N>
+using string_base = texts::questions<
+    Self, CharT, owned<row<string_kind, Self, CharT, N, shape::text>, CharT>>;
+
+namespace texts {
+
+/// How many letters another part of a sum can have. Nobody knows that of a
+/// view, so that its letters have to fit.
+template <class CharT, class Part> inline constexpr size_t most_letters = 0;
+template <class CharT> inline constexpr size_t most_letters<CharT, CharT> = 1;
+template <class CharT, size_t M>
+inline constexpr size_t most_letters<CharT, CharT[M]> = M - 1;
+template <class CharT, size_t N>
+inline constexpr size_t most_letters<CharT, basic_string<CharT, N>> = N;
+
+template <class CharT, class Part>
+using only_parts =
+    when<is_same<Part, CharT> || is_same<letter_of<Part>, CharT>>;
+template <class CharT, class Place>
+using only_places =
+    when<is_same<Place, CharT *> || is_same<Place, const CharT *>>;
+
+/// Letters are given as a text, a part of a text, a pointer and a number, a
+/// letter, a number and a letter, or two iterators.
+template <class CharT, class First>
+using only_letters = when<is_same<letter_of<First>, CharT> ||
+                          is_whole_number<First> || can_step<First>>;
+/// Whether they lie side by side already, so that a view of them is enough.
+template <class CharT, class First, class... Rest>
+inline constexpr bool are_a_text =
+    is_same<letter_of<First>, CharT> && (is_whole_number<Rest> && ...);
+
+/// The value of a digit in a system with more than ten of them.
+template <class CharT> constexpr int digit_of(CharT unit) {
+  if (unit >= CharT('0') && unit <= CharT('9')) {
+    return static_cast<int>(unit - CharT('0'));
+  }
+  if (unit >= CharT('a') && unit <= CharT('z')) {
+    return static_cast<int>(unit - CharT('a')) + 10;
+  }
+  if (unit >= CharT('A') && unit <= CharT('Z')) {
+    return static_cast<int>(unit - CharT('A')) + 10;
+  }
+  return 99;
+}
+
+/// Takes 0x from the beginning of a text if the system allows it and a digit
+/// follows, and finds out which system is meant if nobody has said so.
+template <class CharT>
+constexpr void read_system(basic_string_view<CharT> &text, int &base) {
+  const bool zero = text.starts_with(CharT('0'));
+  if ((base == 0 || base == 16) && zero && text.size() > 2 &&
+      digit_of(text[1]) == digit_of('x') && digit_of(text[2]) < 16) {
+    text.remove_prefix(2);
+    base = 16;
+  }
+  if (base == 0) {
+    base = zero ? 8 : 10;
+  }
+}
+
+/// The whole number at the beginning of a text, as std::stoi() and its
+/// relatives read it.
+template <class Number, class CharT>
+constexpr Number read_number(basic_string_view<CharT> text, size_t *read,
+                             int base) {
+  constexpr bool has_sign = static_cast<Number>(-1) < static_cast<Number>(1);
+  const size_t size = text.size();
+  while (!text.empty() && is_blank(text.front())) {
+    text.remove_prefix(1);
+  }
+  const bool negative = text.starts_with(CharT('-'));
+  if (negative || text.starts_with(CharT('+'))) {
+    text.remove_prefix(1);
+  }
+  read_system(text, base);
+  CTC_REQUIRE(!text.empty() && digit_of(text.front()) < base,
+              "ctc: there is no number at the start of this text");
+  const unsigned long long most =
+      (~0ULL >> (64 - (8 * sizeof(Number)) + (has_sign ? 1 : 0))) +
+      (has_sign && negative ? 1 : 0);
+  unsigned long long value = 0;
+  for (; !text.empty() && digit_of(text.front()) < base;
+       text.remove_prefix(1)) {
+    const auto digit = static_cast<unsigned long long>(digit_of(text.front()));
+    CTC_REQUIRE(value <= (most - digit) / static_cast<unsigned long long>(base),
+                "ctc: this number is too large for its type");
+    value = (value * static_cast<unsigned long long>(base)) + digit;
+  }
+  if (read != nullptr) {
+    *read = size - text.size();
+  }
+  return static_cast<Number>(negative ? 0 - value : value);
+}
+
+} // namespace texts
+} // namespace detail
+
+/// std::basic_string with room for N letters inside itself, and one more for
+/// the terminator.
+CTC_EXPORT template <class CharT, size_t N>
+struct basic_string : detail::string_base<basic_string<CharT, N>, CharT, N> {
+  using base = detail::string_base<basic_string<CharT, N>, CharT, N>;
+  using view_type = basic_string_view<CharT>;
+  using base::npos;
+
+  basic_string() = default;
+  constexpr basic_string(size_t count, CharT unit) {
+    this->append_(count, unit);
+  }
+  template <class It, class = detail::only_iterators<It>>
+  constexpr basic_string(It from, It upto) {
+    this->append_(from, upto);
+  }
+  /// From letters in braces. {3, 'x'} are not two letters, but 'x' three times.
+  template <class Unit, class = detail::when<detail::is_same<Unit, CharT>>>
+  constexpr basic_string(std::initializer_list<Unit> list) {
+    append(list);
+  }
+  template <class Tag, class Range,
+            class = detail::when<detail::is_range_tag<Tag>>>
+  constexpr basic_string(Tag /*from_range*/, Range &&range) {
+    this->append_range(static_cast<Range &&>(range));
+  }
+  /// From a text in quotes, which may have terminators inside.
+  template <size_t M> constexpr basic_string(const CharT (&text)[M]) {
+    this->append_some_(text, M - 1);
+  }
+  /// From an array or a pointer, up to the terminator.
+  template <size_t M> constexpr basic_string(CharT (&text)[M]) { append(text); }
+  template <class Pointer, class = detail::texts::only_places<CharT, Pointer>>
+  constexpr basic_string(Pointer text) {
+    append(text);
+  }
+  /// From everything that has data() and size(). It may be longer than this
+  /// string can be, so that nothing does it by itself.
+  template <class Text, class = detail::texts::only_sized_texts<CharT, Text>>
+  constexpr explicit basic_string(const Text &text) {
+    append(text);
+  }
+  /// From a part of a text, or from as many letters behind a pointer as the
+  /// only number says.
+  template <class Text, class... Count,
+            class = detail::texts::only_texts<CharT, Text>>
+  constexpr basic_string(const Text &text, size_t from, Count... count) {
+    append(text, from, count...);
+  }
+
+  template <class Text, class = detail::texts::only_texts<CharT, Text>>
+  constexpr basic_string &operator=(const Text &text) {
+    assign(text);
+    return *this;
+  }
+  constexpr basic_string &operator=(std::initializer_list<CharT> list) {
+    assign(list);
+    return *this;
+  }
+  constexpr basic_string &operator=(CharT unit) {
+    assign(1, unit);
+    return *this;
+  }
+
+  /// The text with a zero behind it, for functions of C.
+  constexpr const CharT *c_str() const noexcept { return this->data(); }
+  /// A copy with another capacity.
+  template <size_t M> constexpr basic_string<CharT, M> with_capacity() const {
+    return {this->begin(), this->end()};
+  }
+  using base::substr;
+  /// A copy of a part whose place is known while compiling, with just as much
+  /// room as it can need.
+  template <size_t From, size_t Count = npos> constexpr auto substr() const {
+    static_assert(From <= N, "ctc: the text ends in front of this position");
+    return basic_string<CharT, (Count < N - From ? Count : N - From)>(
+        substr(From, Count));
+  }
+
+  // What append(), assign(), insert() and replace() put into the string is a
+  // text, a part of a text, a pointer and the number of letters behind it, a
+  // number and a letter, or two iterators. A place is a number or an iterator.
+
+  template <class First, class... Rest,
+            class = detail::texts::only_letters<CharT, First>>
+  constexpr basic_string &append(const First &first, const Rest &...rest) {
+    if constexpr (detail::texts::are_a_text<CharT, First, Rest...>) {
+      const view_type text = detail::texts::view_of<CharT>(first, rest...);
+      this->append_some_(text.data_, text.size_);
+    } else if constexpr (detail::is_whole_number<First>) {
+      this->append_(static_cast<size_t>(first), static_cast<CharT>(rest)...);
+    } else {
+      this->append_(first, rest...);
+    }
+    return *this;
+  }
+  constexpr basic_string &append(std::initializer_list<CharT> list) {
+    return append(list.begin(), list.end());
+  }
+
+  template <class First, class... Rest,
+            class = detail::texts::only_letters<CharT, First>>
+  constexpr basic_string &assign(const First &first, const Rest &...rest) {
+    return change(0, npos, first, rest...);
+  }
+  constexpr basic_string &assign(std::initializer_list<CharT> list) {
+    return assign(list.begin(), list.size());
+  }
+
+  template <class Place, class First, class... Rest,
+            class = detail::texts::only_letters<CharT, First>>
+  constexpr decltype(auto) insert(Place where, const First &first,
+                                  const Rest &...rest) {
+    if constexpr (detail::is_whole_number<Place>) {
+      return change(static_cast<size_t>(where), 0, first, rest...);
+    } else {
+      const size_t at = this->number_of_(where);
+      change(at, 0, first, rest...);
+      return this->begin() + at;
+    }
+  }
+  template <class Place, class = detail::texts::only_places<CharT, Place>>
+  constexpr CharT *insert(Place where, CharT unit) {
+    return insert(where, 1, unit);
+  }
+  template <class Place, class = detail::texts::only_places<CharT, Place>>
+  constexpr CharT *insert(Place where, std::initializer_list<CharT> list) {
+    return insert(where, list.begin(), list.size());
+  }
+
+  /// The part begins at a place, and a number of letters or another place says
+  /// where it ends.
+  template <class Place, class End, class First, class... Rest,
+            class = detail::texts::only_letters<CharT, First>>
+  constexpr basic_string &replace(Place from, End upto, const First &first,
+                                  const Rest &...rest) {
+    if constexpr (detail::is_whole_number<Place>) {
+      return change(static_cast<size_t>(from), static_cast<size_t>(upto), first,
+                    rest...);
+    } else {
+      return change(this->number_of_(from), static_cast<size_t>(upto - from),
+                    first, rest...);
+    }
+  }
+  template <class Place, class = detail::texts::only_places<CharT, Place>>
+  constexpr basic_string &replace(Place from, Place upto,
+                                  std::initializer_list<CharT> list) {
+    return replace(from, upto, list.begin(), list.size());
+  }
+  template <class Range>
+  constexpr basic_string &replace_with_range(const CharT *from,
+                                             const CharT *upto, Range &&range) {
+    return replace(from, upto,
+                   basic_string(from_range, static_cast<Range &&>(range)));
+  }
+
+  // It is a template because otherwise the number 0 could be a place as well.
+  template <class Place, class... End,
+            class = detail::texts::only_places<CharT, Place>>
+  constexpr CharT *erase(Place from, End... upto) {
+    return base::erase(from, upto...);
+  }
+  constexpr basic_string &erase(size_t at = 0, size_t count = npos) {
+    return change(at, count, view_type());
+  }
+
+  template <class Text, class = detail::texts::only_texts<CharT, Text>>
+  constexpr basic_string &operator+=(const Text &text) {
+    return append(text);
+  }
+  constexpr basic_string &operator+=(std::initializer_list<CharT> list) {
+    return append(list);
+  }
+  constexpr basic_string &operator+=(CharT unit) {
+    this->add_(unit);
+    return *this;
+  }
+
+  /// Lets a function write into the string: it gets the place and the number of
+  /// letters that there is room for, and gives the number that it has written.
+  template <class Operation>
+  constexpr void resize_and_overwrite(size_t count, Operation operation) {
+    this->resize(count);
+    this->cut_(static_cast<size_t>(
+        static_cast<Operation &&>(operation)(this->data(), count)));
+  }
+
+private:
+  /// Puts letters in the place of a part of this text.
+  template <class First, class... Rest>
+  constexpr basic_string &change(size_t at, size_t count, const First &first,
+                                 const Rest &...rest) {
+    count = this->substr(at, count).size();
+    if constexpr (detail::texts::are_a_text<CharT, First, Rest...>) {
+      const view_type by = detail::texts::view_of<CharT>(first, rest...);
+      if (!moves_with(by, at, count)) {
+        return change_to(at, count, by);
+      }
+    }
+    return change_to(at, count, basic_string().append(first, rest...).view());
+  }
+  /// Whether letters may be a part of this text that other letters are written
+  /// to before they are read. While compiling, nobody can ask where they are.
+  constexpr bool moves_with(view_type by, size_t at, size_t count) const {
+    if (by.empty() || at == this->size_ || (at == 0 && count == this->size_)) {
+      return false;
+    }
+    const CharT *const here = this->data();
+    return __builtin_is_constant_evaluated() ||
+           (by.end() > here && by.begin() < here + this->size_);
+  }
+  constexpr basic_string &change_to(size_t at, size_t count, view_type by) {
+    const size_t before = this->size_;
+    const size_t size = before - count + by.size();
+    CTC_REQUIRE(by.size() <= N - (before - count),
+                "ctc: more letters than the capacity");
+    if (by.size() != count) {
+      detail::slide(this->places_.items, at + by.size(), at + count,
+                    before - count - at);
+    }
+    detail::copy_to(this->places_.items, at, by.data(), by.size());
+    detail::vacate(this->places_.items, size, before);
+    this->end_at_(size);
+    return *this;
+  }
+};
+
+template <class CharT, size_t M>
+basic_string(const CharT (&)[M]) -> basic_string<CharT, M - 1>;
+
+CTC_EXPORT template <size_t N> using string = basic_string<char, N>;
+CTC_EXPORT template <size_t N> using wstring = basic_string<wchar_t, N>;
+CTC_EXPORT template <size_t N> using u16string = basic_string<char16_t, N>;
+CTC_EXPORT template <size_t N> using u32string = basic_string<char32_t, N>;
+#ifdef __cpp_char8_t
+CTC_EXPORT template <size_t N> using u8string = basic_string<char8_t, N>;
+#endif
+
+/// A string with just as much room as a text in quotes needs.
+CTC_EXPORT template <class CharT, size_t M>
+constexpr basic_string<CharT, M - 1> make_string(const CharT (&text)[M]) {
+  return text;
+}
+
+/// The sum of a string and a text or a letter has room for both.
+CTC_EXPORT template <class CharT, size_t N, class Part,
+                     class = detail::texts::only_parts<CharT, Part>>
+constexpr auto operator+(const basic_string<CharT, N> &a, const Part &b) {
+  basic_string<CharT, N + detail::texts::most_letters<CharT, Part>> sum(a);
+  sum += b;
+  return sum;
+}
+CTC_EXPORT template <
+    class Part, class CharT, size_t N,
+    class = detail::texts::only_parts<CharT, Part>,
+    class = detail::when<(!__is_class(Part) ||
+                          detail::texts::most_letters<CharT, Part> == 0)>>
+constexpr auto operator+(const Part &a, const basic_string<CharT, N> &b) {
+  basic_string<CharT, N + detail::texts::most_letters<CharT, Part>> sum;
+  sum += a;
+  sum += b;
+  return sum;
+}
+
+/// A whole number as a text.
+CTC_EXPORT template <class Number, size_t Digits = 20,
+                     class = detail::when<detail::is_whole_number<Number>>>
+constexpr string<Digits> to_string(Number value) {
+  const bool negative =
+      value < static_cast<Number>(1) && value != static_cast<Number>(0);
+  auto rest = static_cast<unsigned long long>(value);
+  if (negative) {
+    rest = 0 - rest;
+  }
+  char digits[Digits]{};
+  size_t first = Digits;
+  do {
+    digits[--first] = static_cast<char>('0' + (rest % 10));
+    rest /= 10;
+  } while (rest > 0);
+  if (negative) {
+    digits[--first] = '-';
+  }
+  return {digits + first, digits + Digits};
+}
+
+/// The whole number at the beginning of a text, as in std. A text without one,
+/// or with one that is too large, breaks a promise: it is a compile error while
+/// compiling, and ends the program at run time.
+CTC_EXPORT template <class Text, class CharT = detail::texts::letter_of<Text>>
+constexpr int stoi(const Text &text, size_t *read = nullptr, int base = 10) {
+  return detail::texts::read_number<int>(detail::texts::view_of<CharT>(text),
+                                         read, base);
+}
+CTC_EXPORT template <class Text, class CharT = detail::texts::letter_of<Text>>
+constexpr long stol(const Text &text, size_t *read = nullptr, int base = 10) {
+  return detail::texts::read_number<long>(detail::texts::view_of<CharT>(text),
+                                          read, base);
+}
+CTC_EXPORT template <class Text, class CharT = detail::texts::letter_of<Text>>
+constexpr unsigned long stoul(const Text &text, size_t *read = nullptr,
+                              int base = 10) {
+  return detail::texts::read_number<unsigned long>(
+      detail::texts::view_of<CharT>(text), read, base);
+}
+CTC_EXPORT template <class Text, class CharT = detail::texts::letter_of<Text>>
+constexpr long long stoll(const Text &text, size_t *read = nullptr,
+                          int base = 10) {
+  return detail::texts::read_number<long long>(
+      detail::texts::view_of<CharT>(text), read, base);
+}
+CTC_EXPORT template <class Text, class CharT = detail::texts::letter_of<Text>>
+constexpr unsigned long long stoull(const Text &text, size_t *read = nullptr,
+                                    int base = 10) {
+  return detail::texts::read_number<unsigned long long>(
+      detail::texts::view_of<CharT>(text), read, base);
+}
+
+/// Reads a word from a stream of std. A word that is longer than the string
+/// stays in the stream from there on, as it does for an array of letters.
+CTC_EXPORT template <class Stream, class CharT, size_t N>
+auto operator>>(Stream &in, basic_string<CharT, N> &text)
+    -> decltype((in.rdbuf()->snextc(), in)) {
+  using traits = typename Stream::traits_type;
+  const typename detail::texts::reader<Stream>::sentry ready(in);
+  if (!ready) {
+    return in;
+  }
+  text.clear();
+  const size_t most = in.width() > 0 && static_cast<size_t>(in.width()) < N
+                          ? static_cast<size_t>(in.width())
+                          : N;
+  auto next = in.rdbuf()->sgetc();
+  for (; !traits::eq_int_type(next, traits::eof()) && text.size() < most &&
+         !detail::texts::is_blank(traits::to_char_type(next));
+       next = in.rdbuf()->snextc()) {
+    text.push_back(traits::to_char_type(next));
+  }
+  in.width(0);
+  if (traits::eq_int_type(next, traits::eof())) {
+    in.setstate(Stream::eofbit);
+  }
+  if (text.empty()) {
+    in.setstate(Stream::failbit);
+  }
+  return in;
+}
+
+/// Reads up to a letter, which is taken from the stream as well. When there are
+/// more in front of it than the string has room for, the stream fails behind
+/// the last one that it took, as it does for an array of letters.
+CTC_EXPORT template <class Stream, class CharT, size_t N>
+auto getline(Stream &in, basic_string<CharT, N> &text, CharT end)
+    -> decltype((in.rdbuf()->snextc(), in)) {
+  using traits = typename Stream::traits_type;
+  const typename detail::texts::reader<Stream>::sentry ready(in, true);
+  if (!ready) {
+    return in;
+  }
+  text.clear();
+  for (auto next = in.rdbuf()->sgetc();; next = in.rdbuf()->snextc()) {
+    if (traits::eq_int_type(next, traits::eof())) {
+      in.setstate(text.empty() ? Stream::eofbit | Stream::failbit
+                               : Stream::eofbit);
+      return in;
+    }
+    if (traits::to_char_type(next) == end) {
+      in.rdbuf()->sbumpc();
+      return in;
+    }
+    if (text.full()) {
+      in.setstate(Stream::failbit);
+      return in;
+    }
+    text.push_back(traits::to_char_type(next));
+  }
+}
+/// Reads a line.
+CTC_EXPORT template <class Stream, class CharT, size_t N>
+auto getline(Stream &in, basic_string<CharT, N> &text)
+    -> decltype(getline(in, text, CharT('\n'))) {
+  return getline(in, text, CharT('\n'));
+}
+
+} // namespace ctc
+
+#endif
+
+namespace ctc {
+
+namespace detail {
+
+using bits = unsigned long long;
+
+/// How many bits are set. Compilers know this form and make one instruction of
+/// it where the processor has one.
+constexpr size_t ones_in(bits word) noexcept {
+  word -= word >> 1U & 0x5555555555555555ULL;
+  word = (word & 0x3333333333333333ULL) + (word >> 2U & 0x3333333333333333ULL);
+  word = (word + (word >> 4U)) & 0x0F0F0F0F0F0F0F0FULL;
+  return static_cast<size_t>(word * 0x0101010101010101ULL >> 56U);
+}
+
+} // namespace detail
+
+/// std::bitset. All of its functions also work while compiling, and it can be a
+/// template argument.
+CTC_EXPORT template <size_t N> struct bitset {
+  static constexpr size_t words = (N / 64) + (N % 64 != 0 || N == 0 ? 1 : 0);
+  detail::bits words_[words]{};
+
+  /// Stands for one bit of a set that can be changed.
+  struct reference {
+    bitset &set;
+    size_t place;
+    reference(const reference &) = default;
+    constexpr reference(bitset &of, size_t at) : set(of), place(at) {}
+    constexpr reference &operator=(bool value) noexcept {
+      set.put_(place, value);
+      return *this;
+    }
+    constexpr reference &operator=(const reference &other) noexcept {
+      return *this = static_cast<bool>(other);
+    }
+    ~reference() = default;
+    constexpr operator bool() const noexcept { return set.get_(place); }
+    constexpr bool operator~() const noexcept { return !set.get_(place); }
+    constexpr reference &flip() noexcept { return *this = ~*this; }
+  };
+
+  /// All words are written while compiling, because GCC up to 14 tells one that
+  /// became 0 from one that always was, and then equal sets would be different
+  /// template arguments.
+  constexpr bitset() noexcept {
+    if (__builtin_is_constant_evaluated()) {
+      for (detail::bits &word : words_) {
+        word = 0;
+      }
+    }
+  }
+  constexpr bitset(unsigned long long value) noexcept : bitset() {
+    words_[0] = value;
+    trim_();
+  }
+  /// From a text of two letters, whose last one is the first bit.
+  template <class Text, class CharT = detail::texts::letter_of<Text>,
+            class = detail::texts::only_sized_texts<CharT, Text>>
+  constexpr explicit bitset(const Text &text, size_t from = 0,
+                            size_t many = static_cast<size_t>(-1),
+                            CharT zero = CharT('0'), CharT one = CharT('1'))
+      : bitset() {
+    read_(basic_string_view<CharT>(text).substr(from, many), zero, one);
+  }
+  template <class CharT>
+  constexpr explicit bitset(const CharT *text) : bitset() {
+    read_(basic_string_view<CharT>(text), CharT('0'), CharT('1'));
+  }
+  template <class CharT>
+  constexpr bitset(const CharT *text, size_t many, CharT zero = CharT('0'),
+                   CharT one = CharT('1'))
+      : bitset() {
+    const bool is_whole = many == static_cast<size_t>(-1);
+    read_(is_whole ? basic_string_view<CharT>(text)
+                   : basic_string_view<CharT>(text, many),
+          zero, one);
+  }
+
+  static constexpr size_t size() noexcept { return N; }
+  constexpr size_t count() const noexcept {
+    size_t sum = 0;
+    for (const detail::bits word : words_) {
+      sum += detail::ones_in(word);
+    }
+    return sum;
+  }
+  constexpr bool all() const noexcept { return (~*this).none(); }
+  constexpr bool any() const noexcept { return !none(); }
+  constexpr bool none() const noexcept {
+    detail::bits any_of_them = 0;
+    for (const detail::bits word : words_) {
+      any_of_them |= word;
+    }
+    return any_of_them == 0;
+  }
+  /// Whether a bit is set.
+  constexpr bool test(size_t place) const {
+    CTC_REQUIRE(place < N, "ctc: there is no bit with this number");
+    return get_(place);
+  }
+  constexpr bool operator[](size_t place) const { return test(place); }
+  constexpr reference operator[](size_t place) {
+    CTC_REQUIRE(place < N, "ctc: there is no bit with this number");
+    return {*this, place};
+  }
+
+  constexpr bitset &set() noexcept { return *this = ~bitset(); }
+  constexpr bitset &set(size_t place, bool value = true) {
+    CTC_REQUIRE(place < N, "ctc: there is no bit with this number");
+    put_(place, value);
+    return *this;
+  }
+  constexpr bitset &reset() noexcept { return *this = bitset(); }
+  constexpr bitset &reset(size_t place) { return set(place, false); }
+  /// Turns all bits around.
+  constexpr bitset &flip() noexcept { return *this = ~*this; }
+  constexpr bitset &flip(size_t place) { return set(place, !test(place)); }
+
+  constexpr bitset &operator&=(const bitset &other) noexcept {
+    for (size_t i = 0; i < words; ++i) {
+      words_[i] &= other.words_[i];
+    }
+    return *this;
+  }
+  constexpr bitset &operator|=(const bitset &other) noexcept {
+    for (size_t i = 0; i < words; ++i) {
+      words_[i] |= other.words_[i];
+    }
+    return *this;
+  }
+  constexpr bitset &operator^=(const bitset &other) noexcept {
+    for (size_t i = 0; i < words; ++i) {
+      words_[i] ^= other.words_[i];
+    }
+    return *this;
+  }
+  constexpr bitset &operator<<=(size_t by) noexcept {
+    for (size_t i = words; i > 0; --i) {
+      words_[i - 1] = by > i * 64 ? 0 : word_below_((i * 64) - by);
+    }
+    trim_();
+    return *this;
+  }
+  constexpr bitset &operator>>=(size_t by) noexcept {
+    for (size_t i = 0; i < words; ++i) {
+      words_[i] = by >= N ? 0 : word_below_(((i + 1) * 64) + by);
+    }
+    return *this;
+  }
+  constexpr bitset operator~() const noexcept {
+    bitset other;
+    for (size_t i = 0; i < words; ++i) {
+      other.words_[i] = ~words_[i];
+    }
+    other.trim_();
+    return other;
+  }
+  constexpr bitset operator<<(size_t by) const noexcept {
+    return bitset(*this) <<= by;
+  }
+  constexpr bitset operator>>(size_t by) const noexcept {
+    return bitset(*this) >>= by;
+  }
+  friend constexpr bitset operator&(bitset a, const bitset &b) noexcept {
+    return a &= b;
+  }
+  friend constexpr bitset operator|(bitset a, const bitset &b) noexcept {
+    return a |= b;
+  }
+  friend constexpr bitset operator^(bitset a, const bitset &b) noexcept {
+    return a ^= b;
+  }
+  friend constexpr bool operator==(const bitset &a, const bitset &b) noexcept {
+    return detail::same_bytes(a.words_, b.words_, words);
+  }
+  friend constexpr bool operator!=(const bitset &a, const bitset &b) noexcept {
+    return !(a == b);
+  }
+
+  constexpr unsigned long long to_ullong() const {
+    CTC_REQUIRE(*this >> 64 == bitset(), "ctc: the number is too large");
+    return words_[0];
+  }
+  constexpr unsigned long to_ulong() const {
+    const unsigned long long number = to_ullong();
+    CTC_REQUIRE(static_cast<unsigned long>(number) == number,
+                "ctc: the number is too large");
+    return static_cast<unsigned long>(number);
+  }
+  template <class CharT = char>
+  constexpr basic_string<CharT, N> to_string(CharT zero = CharT('0'),
+                                             CharT one = CharT('1')) const {
+    basic_string<CharT, N> text;
+    for (size_t i = N; i > 0; --i) {
+      text.push_back(get_(i - 1) ? one : zero);
+    }
+    return text;
+  }
+
+  constexpr bool get_(size_t place) const noexcept {
+    return (words_[place / 64] >> place % 64 & 1) != 0;
+  }
+  constexpr void put_(size_t place, bool value) noexcept {
+    const detail::bits bit = 1ULL << place % 64;
+    words_[place / 64] =
+        value ? words_[place / 64] | bit : words_[place / 64] & ~bit;
+  }
+  /// The 64 bits in front of a place, which may lie in two words or behind the
+  /// last one.
+  constexpr detail::bits word_below_(size_t upto) const noexcept {
+    const size_t high = upto / 64;
+    const size_t shift = upto % 64;
+    const detail::bits upper =
+        high < words && shift > 0 ? words_[high] << (64 - shift) : 0;
+    const detail::bits lower =
+        high > 0 && high <= words ? words_[high - 1] >> shift : 0;
+    return upper | lower;
+  }
+  /// The last word may have more bits than there are.
+  constexpr void trim_() noexcept {
+    if constexpr (N % 64 != 0) {
+      words_[words - 1] &= ~0ULL >> (64 - (N % 64));
+    } else if constexpr (N == 0) {
+      words_[0] = 0;
+    }
+  }
+  template <class CharT>
+  constexpr void read_(basic_string_view<CharT> text, CharT zero, CharT one) {
+    const size_t many = text.size() < N ? text.size() : N;
+    for (size_t i = 0; i < text.size(); ++i) {
+      CTC_REQUIRE(text[i] == zero || text[i] == one,
+                  "ctc: this letter isn't a bit");
+      if (i < many) {
+        put_(many - 1 - i, text[i] == one);
+      }
+    }
+  }
+};
+
+/// Writes the bits as text, the last one first.
+CTC_EXPORT template <class Stream, size_t N>
+auto operator<<(Stream &out, const bitset<N> &bits)
+    -> decltype(out << bits.template to_string<typename Stream::char_type>()) {
+  return out << bits.template to_string<typename Stream::char_type>();
+}
+/// Reads up to N zeros and ones.
+CTC_EXPORT template <class Stream, size_t N>
+auto operator>>(Stream &in, bitset<N> &bits)
+    -> decltype((in.rdbuf()->snextc(), in)) {
+  using letter = typename Stream::char_type;
+  using traits = typename Stream::traits_type;
+  const typename detail::texts::reader<Stream>::sentry ready(in);
+  if (!ready) {
+    return in;
+  }
+  basic_string<letter, N> text;
+  auto next = in.rdbuf()->sgetc();
+  while (!text.full() && (traits::to_char_type(next) == letter('0') ||
+                          traits::to_char_type(next) == letter('1'))) {
+    text.push_back(traits::to_char_type(next));
+    next = in.rdbuf()->snextc();
+  }
+  if (traits::eq_int_type(next, traits::eof())) {
+    in.setstate(Stream::eofbit);
+  }
+  if (text.empty() && N > 0) {
+    in.setstate(Stream::failbit);
+  } else {
+    bits = bitset<N>(text);
+  }
+  return in;
+}
+
+} // namespace ctc
+
+#endif
+#ifndef CTC_CFUNCTION_HPP
+#define CTC_CFUNCTION_HPP
+
+
+namespace ctc {
+
+CTC_EXPORT template <class Signature> class cfunction;
+
+namespace detail {
+
+template <class R, class... Arguments> struct callable {
+  callable() = default;
+  callable(const callable &) = delete;
+  callable &operator=(const callable &) = delete;
+  CTC_CONSTEXPR_20 virtual R call(Arguments &&...arguments) = 0;
+  CTC_CONSTEXPR_20 virtual void
+  copy_to(cfunction<R(Arguments...)> &other) const = 0;
+  CTC_CONSTEXPR_20 virtual void
+  move_to(cfunction<R(Arguments...)> &other) noexcept = 0;
+  /// GCC 10 can't delete anything by its virtual destructor while compiling, so
+  /// each function deletes itself.
+  CTC_CONSTEXPR_20 virtual void end(bool is_elsewhere) noexcept = 0;
+
+protected:
+  ~callable() = default;
+};
+
+/// What a call gives, if a function can be called with these arguments and
+/// gives something that becomes an R.
+template <class R, class F, class... Arguments>
+auto called_with(int)
+    -> decltype(accepts<R>(some<F &>()(some<Arguments>()...)));
+template <class R, class F, class... Arguments> void called_with(long);
+template <class R> struct result_of {
+  template <class F, class... Arguments>
+  static constexpr bool fits =
+      is_same<decltype(called_with<R, F, Arguments...>(0)), bool>;
+};
+template <class F, class... Arguments>
+auto called(int)
+    -> decltype(static_cast<void>(some<F &>()(some<Arguments>()...)), true);
+template <class F, class... Arguments> void called(long);
+template <> struct result_of<void> {
+  template <class F, class... Arguments>
+  static constexpr bool fits =
+      is_same<decltype(called<F, Arguments...>(0)), bool>;
+};
+
+template <class Member> struct signature_of;
+template <class C, class R, class... Arguments>
+struct signature_of<R (C::*)(Arguments...)> {
+  using type = R(Arguments...);
+};
+template <class C, class R, class... Arguments>
+struct signature_of<R (C::*)(Arguments...) const> {
+  using type = R(Arguments...);
+};
+template <class C, class R, class... Arguments>
+struct signature_of<R (C::*)(Arguments...) noexcept> {
+  using type = R(Arguments...);
+};
+template <class C, class R, class... Arguments>
+struct signature_of<R (C::*)(Arguments...) const noexcept> {
+  using type = R(Arguments...);
+};
+
+} // namespace detail
+
+/// std::function that also works while compiling, since C++20. There it takes
+/// memory from the compiler, and at run time only if the function is larger
+/// than three pointers.
+CTC_EXPORT template <class R, class... Arguments>
+class cfunction<R(Arguments...)> {
+  using callable = detail::callable<R, Arguments...>;
+  template <class F>
+  using only_functions =
+      detail::when<!detail::is_same<detail::bare<F>, cfunction> &&
+                   detail::result_of<R>::template fits<F, Arguments...>>;
+
+public:
+  using result_type = R;
+
+  constexpr cfunction() noexcept : none_() {}
+  constexpr cfunction(decltype(nullptr)) noexcept : none_() {}
+  template <class F, class = only_functions<F>>
+  CTC_CONSTEXPR_20 cfunction(F function) : none_() {
+    if constexpr (detail::is_pointer<F>) {
+      if (function == nullptr) {
+        return;
+      }
+    }
+    hold(static_cast<F &&>(function));
+  }
+  CTC_CONSTEXPR_20 cfunction(const cfunction &other) : none_() {
+    if (other.function_ != nullptr) {
+      other.function_->copy_to(*this);
+    }
+  }
+  CTC_CONSTEXPR_20 cfunction(cfunction &&other) noexcept : none_() {
+    take(other);
+  }
+  CTC_CONSTEXPR_20 cfunction &operator=(const cfunction &other) {
+    if (this != &other) {
+      *this = cfunction(other);
+    }
+    return *this;
+  }
+  CTC_CONSTEXPR_20 cfunction &operator=(cfunction &&other) noexcept {
+    if (this != &other) {
+      let_go();
+      take(other);
+    }
+    return *this;
+  }
+  CTC_CONSTEXPR_20 ~cfunction() { let_go(); }
+
+  CTC_CONSTEXPR_20 void swap(cfunction &other) noexcept {
+    detail::exchange(*this, other);
+  }
+  friend CTC_CONSTEXPR_20 void swap(cfunction &a, cfunction &b) noexcept {
+    a.swap(b);
+  }
+  constexpr explicit operator bool() const noexcept {
+    return function_ != nullptr;
+  }
+  CTC_CONSTEXPR_20 R operator()(Arguments... arguments) const {
+    CTC_REQUIRE(function_ != nullptr, "ctc: there is no function to call");
+    return function_->call(static_cast<Arguments &&>(arguments)...);
+  }
+  friend constexpr bool operator==(const cfunction &a,
+                                   decltype(nullptr)) noexcept {
+    return !a;
+  }
+  friend constexpr bool operator!=(const cfunction &a,
+                                   decltype(nullptr)) noexcept {
+    return static_cast<bool>(a);
+  }
+#if CTC_STANDARD <= 201703L
+  friend constexpr bool operator==(decltype(nullptr),
+                                   const cfunction &a) noexcept {
+    return !a;
+  }
+  friend constexpr bool operator!=(decltype(nullptr),
+                                   const cfunction &a) noexcept {
+    return static_cast<bool>(a);
+  }
+#endif
+
+private:
+  template <class F> struct holder final : callable {
+    F function;
+    CTC_CONSTEXPR_20 explicit holder(F &&from)
+        : function(static_cast<F &&>(from)) {}
+    CTC_CONSTEXPR_20 explicit holder(const F &from) : function(from) {}
+    CTC_CONSTEXPR_20 R call(Arguments &&...arguments) override {
+      if constexpr (detail::is_same<R, void>) {
+        static_cast<void>(function(static_cast<Arguments &&>(arguments)...));
+      } else {
+        return function(static_cast<Arguments &&>(arguments)...);
+      }
+    }
+    CTC_CONSTEXPR_20 void copy_to(cfunction &other) const override {
+      other.hold(static_cast<F>(function));
+    }
+    CTC_CONSTEXPR_20 void move_to(cfunction &other) noexcept override {
+      other.hold(static_cast<F &&>(function));
+    }
+    CTC_CONSTEXPR_20 void end(bool is_elsewhere) noexcept override {
+      if (is_elsewhere) {
+        delete this;
+      } else {
+        this->~holder();
+      }
+    }
+  };
+
+  template <class F> CTC_CONSTEXPR_20 void hold(F &&function) {
+    if constexpr (sizeof(holder<F>) <= sizeof(room_) &&
+                  alignof(holder<F>) <= alignof(void *) &&
+                  noexcept(::new (CTC_AT(room_))
+                               F{static_cast<F &&>(function)})) {
+      if (!__builtin_is_constant_evaluated()) {
+        function_ =
+            ::new (CTC_AT(room_)) holder<F>(static_cast<F &&>(function));
+        return;
+      }
+    }
+    function_ = new holder<F>(static_cast<F &&>(function));
+  }
+  constexpr bool is_elsewhere() const noexcept {
+    return __builtin_is_constant_evaluated() ||
+           static_cast<const void *>(function_) !=
+               static_cast<const void *>(room_);
+  }
+  CTC_CONSTEXPR_20 void take(cfunction &other) noexcept {
+    if (other.function_ == nullptr) {
+      return;
+    }
+    if (other.is_elsewhere()) {
+      function_ = other.function_;
+      other.function_ = nullptr;
+    } else {
+      other.function_->move_to(*this);
+      other.let_go();
+    }
+  }
+  CTC_CONSTEXPR_20 void let_go() noexcept {
+    if (function_ != nullptr) {
+      function_->end(is_elsewhere());
+      function_ = nullptr;
+    }
+  }
+
+  callable *function_ = nullptr;
+  union {
+    char none_;
+    alignas(void *) unsigned char room_[4 * sizeof(void *)];
+  };
+};
+
+template <class R, class... Arguments>
+cfunction(R (*)(Arguments...)) -> cfunction<R(Arguments...)>;
+template <class F>
+cfunction(F)
+    -> cfunction<typename detail::signature_of<decltype(&F::operator())>::type>;
+
+} // namespace ctc
+
+#endif
+#ifndef CTC_DEQUE_HPP
+#define CTC_DEQUE_HPP
+
 
 namespace ctc {
 
@@ -3934,92 +5177,6 @@ forward_list(T, More...) -> forward_list<T, 1 + sizeof...(More)>;
 #ifndef CTC_HASH_HPP
 #define CTC_HASH_HPP
 
-// What a text is: a pointer to letters with a terminator, or anything that has
-// data() and size().
-#ifndef CTC_TEXT_HPP
-#define CTC_TEXT_HPP
-
-
-/// The parts of texts are in a namespace of their own, so that only texts find
-/// its operators.
-namespace ctc::detail::texts {
-
-/// The class that a stream reads as. A stringstream writes as well, and so it
-/// has two classes with the name sentry.
-template <class Stream>
-using reader =
-    typename without_reference<decltype(some<Stream &>().unget())>::type;
-
-#if defined(__GNUC__) || defined(__clang__)
-/// Where a byte is, or a null pointer. This isn't constexpr, because as C++26
-/// GCC would work out the builtin while it reads the program, and add an offset
-/// of the text twice.
-inline const void *first_byte(const void *text, unsigned char byte,
-                              size_t size) noexcept {
-  return __builtin_memchr(text, byte, size);
-}
-#endif
-
-template <class T>
-inline constexpr bool is_narrow = is_whole_number<T> && sizeof(T) == 1;
-
-/// Letters are ordered as if they had no sign.
-template <class CharT> constexpr bool comes_first(CharT a, CharT b) {
-  if constexpr (is_narrow<CharT>) {
-    return static_cast<unsigned char>(a) < static_cast<unsigned char>(b);
-  } else {
-    return a < b;
-  }
-}
-
-/// What ends a word: a blank, a tab or the end of a line.
-template <class CharT> constexpr bool is_blank(CharT unit) {
-  return unit == CharT(' ') || (unit >= CharT('\t') && unit <= CharT('\r'));
-}
-
-template <class CharT> constexpr size_t length_of(const CharT *text) {
-  if constexpr (is_same<CharT, char>) {
-#if defined(__GNUC__) && !defined(__clang__) // it can't work out the length of
-                                             // every text while compiling
-    if (!__builtin_is_constant_evaluated() ||
-        __builtin_constant_p(__builtin_strlen(text)))
-#endif
-    {
-      return __builtin_strlen(text);
-    }
-  }
-  size_t length = 0;
-  while (!(text[length] == CharT())) {
-    ++length;
-  }
-  return length;
-}
-
-/// The type of the letters of a text, or void for everything that isn't one.
-/// The strings of std are texts, too.
-template <class Text, class = void> struct letter {
-  using type = void;
-};
-template <class CharT> struct letter<CharT *> : without_const<CharT> {};
-template <class CharT, size_t M>
-struct letter<CharT[M]> : without_const<CharT> {};
-template <class Text>
-struct letter<Text, when<__is_class(Text) &&
-                         is_pointer<decltype(some<const Text &>().data())> &&
-                         sizeof(some<const Text &>().size()) != 0>>
-    : without_reference<decltype(*some<const Text &>().data())> {};
-template <class Text> using letter_of = typename letter<Text>::type;
-
-template <class CharT, class Text>
-using only_texts = when<is_same<letter_of<Text>, CharT>>;
-/// Texts that know their size, and so aren't pointers.
-template <class CharT, class Text>
-using only_sized_texts =
-    when<__is_class(Text) && is_same<letter_of<Text>, CharT>>;
-
-} // namespace ctc::detail::texts
-
-#endif
 
 namespace ctc {
 
@@ -4563,882 +5720,6 @@ struct stack : detail::adaptor<detail::stack_kind, stack<T, N, Container>, T,
 template <class Container>
 stack(Container)
     -> stack<typename Container::value_type, Container::capacity(), Container>;
-
-} // namespace ctc
-
-#endif
-#ifndef CTC_STRING_HPP
-#define CTC_STRING_HPP
-
-#ifndef CTC_STRING_VIEW_HPP
-#define CTC_STRING_VIEW_HPP
-
-
-namespace ctc {
-
-CTC_EXPORT template <class CharT> struct basic_string_view;
-
-namespace detail {
-struct string_view_kind;
-
-namespace texts {
-
-template <class CharT, class Text>
-constexpr basic_string_view<CharT> view_of(const Text &text) {
-  if constexpr (__is_class(Text)) {
-    return {text.data(), text.size()};
-  } else {
-    return {text, length_of<CharT>(text)};
-  }
-}
-/// A part of a text, for which one or two numbers follow, or as many letters
-/// behind a pointer as the only number says.
-template <class CharT, class Text, class First, class... More>
-constexpr basic_string_view<CharT> view_of(const Text &text, First first,
-                                           More... more) {
-  if constexpr (__is_class(Text) || sizeof...(More) > 0) {
-    return view_of<CharT>(text).substr(static_cast<size_t>(first),
-                                       static_cast<size_t>(more)...);
-  } else {
-    return {text, static_cast<size_t>(first)};
-  }
-}
-
-/// What is searched for: a text or a letter. A letter is kept here, so that
-/// there is a view of it as well.
-template <class CharT> struct wanted {
-  CharT unit{};
-  basic_string_view<CharT> text;
-
-  constexpr wanted(CharT letter) noexcept : unit(letter), text(&unit, 1) {}
-  template <class Text, class = only_texts<CharT, Text>>
-  constexpr wanted(const Text &from) noexcept : text(view_of<CharT>(from)) {}
-  wanted(const wanted &) = delete;
-  wanted &operator=(const wanted &) = delete;
-};
-
-/// All questions that a text answers. Self has data() and size(), and Base is
-/// what it derives from.
-template <class Self, class CharT, class Base> struct questions : Base {
-  using Base::Base;
-  using view_type = basic_string_view<CharT>;
-  static constexpr size_t npos = static_cast<size_t>(-1);
-
-  /// This text as a string_view, which only looks at it.
-  constexpr view_type view() const noexcept {
-    return {this->me().data(), this->me().size()};
-  }
-  /// To std::basic_string_view with any traits. That is found by its shape, so
-  /// that its header isn't needed here.
-  template <template <class, class> class View, class Traits,
-            class = decltype(some<View<CharT, Traits> &>().remove_prefix(0))>
-  constexpr operator View<CharT, Traits>() const noexcept {
-    return View<CharT, Traits>(this->me().data(), this->me().size());
-  }
-
-  constexpr size_t length() const noexcept { return this->me().size(); }
-  /// A part of the text. It is a view, so the text has to live longer than it.
-  constexpr view_type substr(size_t from = 0, size_t count = npos) const {
-    const size_t size = this->me().size();
-    CTC_REQUIRE(from <= size, "ctc: the text ends in front of this position");
-    return {
-        this->me().data() + from,
-        count < size - from ? count : size - from,
-    };
-  }
-  constexpr view_type subview(size_t from = 0, size_t count = npos) const {
-    return substr(from, count);
-  }
-  constexpr size_t copy(CharT *to, size_t count, size_t from = 0) const {
-    const view_type part = substr(from, count);
-    for (size_t i = 0; i < part.size(); ++i) {
-      to[i] = part.data()[i];
-    }
-    return part.size();
-  }
-
-  template <class Text, class = only_texts<CharT, Text>>
-  constexpr int compare(const Text &text) const {
-    return difference(view(), view_of<CharT>(text));
-  }
-  /// Compares a part of this text with another one, which can be followed by
-  /// the numbers that say which part of it is meant.
-  template <class Text, class... Part, class = only_texts<CharT, Text>>
-  constexpr int compare(size_t from, size_t count, const Text &text,
-                        Part... part) const {
-    return difference(substr(from, count), view_of<CharT>(text, part...));
-  }
-
-  /// Whether this text begins with another one.
-  constexpr bool starts_with(const wanted<CharT> &start) const noexcept {
-    return start.text.size() <= length() &&
-           same_bytes(this->me().data(), start.text.data(), start.text.size());
-  }
-  /// Whether this text ends with another one.
-  constexpr bool ends_with(const wanted<CharT> &end) const noexcept {
-    return end.text.size() <= length() &&
-           same_bytes(this->me().data() + (length() - end.text.size()),
-                      end.text.data(), end.text.size());
-  }
-  /// Whether a text or a letter is somewhere in this one.
-  constexpr bool contains(const wanted<CharT> &what) const noexcept {
-    return find(what) != npos;
-  }
-
-  constexpr size_t find(const wanted<CharT> &what,
-                        size_t from = 0) const noexcept {
-    const size_t size = what.text.size();
-    if (size == 0) {
-      return from <= length() ? from : npos;
-    }
-    for (; (from = next_letter(what.text.data()[0], from)) != npos; ++from) {
-      if (length() - from < size) {
-        return npos;
-      }
-      if (size == 1 ||
-          same_bytes(this->me().data() + from, what.text.data(), size)) {
-        return from;
-      }
-    }
-    return npos;
-  }
-  constexpr size_t rfind(const wanted<CharT> &what,
-                         size_t from = npos) const noexcept {
-    if (what.text.size() > length()) {
-      return npos;
-    }
-    for (size_t at = earlier(from, length() - what.text.size()) + 1; at > 0;
-         --at) {
-      if (same_bytes(this->me().data() + (at - 1), what.text.data(),
-                     what.text.size())) {
-        return at - 1;
-      }
-    }
-    return npos;
-  }
-  constexpr size_t find_first_of(const wanted<CharT> &set,
-                                 size_t from = 0) const noexcept {
-    return set.text.size() == 1 ? find(set, from)
-                                : first_with(set.text, from, true);
-  }
-  constexpr size_t find_first_not_of(const wanted<CharT> &set,
-                                     size_t from = 0) const noexcept {
-    return first_with(set.text, from, false);
-  }
-  constexpr size_t find_last_of(const wanted<CharT> &set,
-                                size_t from = npos) const noexcept {
-    return last_with(set.text, from, true);
-  }
-  constexpr size_t find_last_not_of(const wanted<CharT> &set,
-                                    size_t from = npos) const noexcept {
-    return last_with(set.text, from, false);
-  }
-
-  constexpr size_t find(const CharT *text, size_t from, size_t size) const {
-    return find(view_type(text, size), from);
-  }
-  constexpr size_t rfind(const CharT *text, size_t from, size_t size) const {
-    return rfind(view_type(text, size), from);
-  }
-  constexpr size_t find_first_of(const CharT *set, size_t from,
-                                 size_t size) const {
-    return find_first_of(view_type(set, size), from);
-  }
-  constexpr size_t find_first_not_of(const CharT *set, size_t from,
-                                     size_t size) const {
-    return find_first_not_of(view_type(set, size), from);
-  }
-  constexpr size_t find_last_of(const CharT *set, size_t from,
-                                size_t size) const {
-    return find_last_of(view_type(set, size), from);
-  }
-  constexpr size_t find_last_not_of(const CharT *set, size_t from,
-                                    size_t size) const {
-    return find_last_not_of(view_type(set, size), from);
-  }
-
-private:
-  static constexpr size_t earlier(size_t a, size_t b) { return a < b ? a : b; }
-  static constexpr int difference(view_type a, view_type b) {
-    const int found =
-        first_difference(a.data(), b.data(), earlier(a.size(), b.size()));
-    if (found != 0 || a.size() == b.size()) {
-      return found;
-    }
-    return a.size() < b.size() ? -1 : 1;
-  }
-  static constexpr int first_difference(const CharT *a, const CharT *b,
-                                        size_t size) {
-    if (is_narrow<CharT> && !__builtin_is_constant_evaluated()) {
-      return __builtin_memcmp(a, b, size);
-    }
-    for (; size > 0; --size, ++a, ++b) {
-      if (comes_first(*a, *b)) {
-        return -1;
-      }
-      if (comes_first(*b, *a)) {
-        return 1;
-      }
-    }
-    return 0;
-  }
-  constexpr size_t next_letter(CharT unit, size_t from) const {
-    const CharT *const here = this->me().data();
-#if defined(__GNUC__) || defined(__clang__)
-    if constexpr (is_narrow<CharT>) {
-      if (!__builtin_is_constant_evaluated() && from < length()) {
-        const auto *const found = static_cast<const CharT *>(texts::first_byte(
-            here + from, static_cast<unsigned char>(unit), length() - from));
-        return found != nullptr ? static_cast<size_t>(found - here) : npos;
-      }
-    }
-#endif
-    for (; from < length(); ++from) {
-      if (here[from] == unit) {
-        return from;
-      }
-    }
-    return npos;
-  }
-  static constexpr bool is_in(view_type set, CharT unit) {
-    for (const CharT one : set) {
-      if (one == unit) {
-        return true;
-      }
-    }
-    return false;
-  }
-  /// The first letter that is in a set, or the first one that isn't.
-  constexpr size_t first_with(view_type set, size_t from, bool in) const {
-    for (; from < length(); ++from) {
-      if (is_in(set, this->me().data()[from]) == in) {
-        return from;
-      }
-    }
-    return npos;
-  }
-  constexpr size_t last_with(view_type set, size_t from, bool in) const {
-    for (size_t at = from < length() ? from + 1 : length(); at > 0; --at) {
-      if (is_in(set, this->me().data()[at - 1]) == in) {
-        return at - 1;
-      }
-    }
-    return npos;
-  }
-};
-
-/// The type of the letters of two texts that can be compared.
-template <class A, class B>
-using both_letters =
-    when<is_same<letter_of<A>, letter_of<B>> && !is_same<letter_of<A>, void>,
-         letter_of<A>>;
-
-CTC_EXPORT template <class A, class B, class CharT = both_letters<A, B>>
-constexpr bool operator==(const A &a, const B &b) {
-  const basic_string_view<CharT> left = view_of<CharT>(a);
-  const basic_string_view<CharT> right = view_of<CharT>(b);
-  return left.size() == right.size() &&
-         same_bytes(left.data(), right.data(), left.size());
-}
-CTC_EXPORT template <class A, class B, class CharT = both_letters<A, B>>
-constexpr bool operator!=(const A &a, const B &b) {
-  return !(a == b);
-}
-CTC_EXPORT template <class A, class B, class CharT = both_letters<A, B>>
-constexpr bool operator<(const A &a, const B &b) {
-  return view_of<CharT>(a).compare(b) < 0;
-}
-CTC_EXPORT template <class A, class B, class CharT = both_letters<A, B>>
-constexpr bool operator>(const A &a, const B &b) {
-  return view_of<CharT>(a).compare(b) > 0;
-}
-CTC_EXPORT template <class A, class B, class CharT = both_letters<A, B>>
-constexpr bool operator<=(const A &a, const B &b) {
-  return view_of<CharT>(a).compare(b) <= 0;
-}
-CTC_EXPORT template <class A, class B, class CharT = both_letters<A, B>>
-constexpr bool operator>=(const A &a, const B &b) {
-  return view_of<CharT>(a).compare(b) >= 0;
-}
-#if CTC_STANDARD > 201703L
-CTC_EXPORT template <class A, class B, class CharT = both_letters<A, B>>
-constexpr auto operator<=>(const A &a, const B &b) {
-  return view_of<CharT>(a).compare(b) <=> 0;
-}
-#endif
-
-/// Writes a text to a stream of std, with its width and its fill.
-CTC_EXPORT template <class Stream, class Text, class CharT = letter_of<Text>>
-auto operator<<(Stream &out, const Text &text)
-    -> decltype(out.write(static_cast<const CharT *>(text.data()),
-                          out.width())) {
-  const auto size = static_cast<decltype(out.width())>(text.size());
-  auto padding = out.width() > size ? out.width() - size : 0;
-  const bool behind = (out.flags() & Stream::adjustfield) == Stream::left;
-  for (; padding > 0 && !behind; --padding) {
-    out.put(out.fill());
-  }
-  out.write(text.data(), size);
-  for (; padding > 0; --padding) {
-    out.put(out.fill());
-  }
-  out.width(0);
-  return out;
-}
-
-} // namespace texts
-} // namespace detail
-
-/// std::basic_string_view, with all members of the newest standard in every
-/// one. It becomes a std::basic_string_view by itself where one is needed. The
-/// other way has to be written.
-CTC_EXPORT template <class CharT>
-struct basic_string_view
-    : detail::texts::questions<
-          basic_string_view<CharT>, CharT,
-          detail::reversible<detail::string_view_kind, basic_string_view<CharT>,
-                             CharT, const CharT *>> {
-  const CharT *data_ = nullptr;
-  size_t size_ = 0;
-
-  constexpr basic_string_view() = default;
-  constexpr basic_string_view(const CharT *text, size_t size) noexcept
-      : data_(text), size_(size) {}
-  constexpr basic_string_view(const CharT *text)
-      : data_(text), size_(detail::texts::length_of(text)) {}
-  template <class End, class = detail::when<!detail::is_whole_number<End>>>
-  constexpr basic_string_view(const CharT *from, End upto)
-      : data_(from), size_(static_cast<size_t>(upto - from)) {}
-  template <class Text, class = detail::texts::only_sized_texts<CharT, Text>>
-  constexpr explicit basic_string_view(const Text &text)
-      : data_(text.data()), size_(text.size()) {}
-
-  constexpr const CharT *data() const noexcept { return data_; }
-  constexpr size_t size() const noexcept { return size_; }
-  constexpr const CharT *begin() const noexcept { return data_; }
-  constexpr const CharT *end() const noexcept { return data_ + size_; }
-  static constexpr size_t max_size() noexcept {
-    return static_cast<size_t>(-1) / sizeof(CharT) / 2;
-  }
-  constexpr const CharT &operator[](size_t index) const {
-    CTC_REQUIRE(index < size_, "ctc: there is no element with this index");
-    return data_[index];
-  }
-  constexpr const CharT &at(size_t index) const { return (*this)[index]; }
-  constexpr const CharT &front() const { return (*this)[0]; }
-  constexpr const CharT &back() const { return (*this)[size_ - 1]; }
-  constexpr void remove_prefix(size_t count) { *this = this->substr(count); }
-  constexpr void remove_suffix(size_t count) {
-    CTC_REQUIRE(count <= size_, "ctc: the text is shorter than this");
-    size_ -= count;
-  }
-};
-
-template <class Text>
-basic_string_view(const Text &)
-    -> basic_string_view<detail::texts::letter_of<Text>>;
-template <class CharT>
-basic_string_view(const CharT *, size_t) -> basic_string_view<CharT>;
-
-CTC_EXPORT using string_view = basic_string_view<char>;
-CTC_EXPORT using wstring_view = basic_string_view<wchar_t>;
-CTC_EXPORT using u16string_view = basic_string_view<char16_t>;
-CTC_EXPORT using u32string_view = basic_string_view<char32_t>;
-#ifdef __cpp_char8_t
-CTC_EXPORT using u8string_view = basic_string_view<char8_t>;
-#endif
-
-} // namespace ctc
-
-#endif
-
-namespace ctc {
-
-CTC_EXPORT template <class CharT, size_t N> struct basic_string;
-
-namespace detail {
-struct string_kind;
-template <class Self, class CharT, size_t N>
-using string_base = texts::questions<
-    Self, CharT, owned<row<string_kind, Self, CharT, N, shape::text>, CharT>>;
-
-namespace texts {
-
-/// How many letters another part of a sum can have. Nobody knows that of a
-/// view, so that its letters have to fit.
-template <class CharT, class Part> inline constexpr size_t most_letters = 0;
-template <class CharT> inline constexpr size_t most_letters<CharT, CharT> = 1;
-template <class CharT, size_t M>
-inline constexpr size_t most_letters<CharT, CharT[M]> = M - 1;
-template <class CharT, size_t N>
-inline constexpr size_t most_letters<CharT, basic_string<CharT, N>> = N;
-
-template <class CharT, class Part>
-using only_parts =
-    when<is_same<Part, CharT> || is_same<letter_of<Part>, CharT>>;
-template <class CharT, class Place>
-using only_places =
-    when<is_same<Place, CharT *> || is_same<Place, const CharT *>>;
-
-/// Letters are given as a text, a part of a text, a pointer and a number, a
-/// letter, a number and a letter, or two iterators.
-template <class CharT, class First>
-using only_letters = when<is_same<letter_of<First>, CharT> ||
-                          is_whole_number<First> || can_step<First>>;
-/// Whether they lie side by side already, so that a view of them is enough.
-template <class CharT, class First, class... Rest>
-inline constexpr bool are_a_text =
-    is_same<letter_of<First>, CharT> && (is_whole_number<Rest> && ...);
-
-/// The value of a digit in a system with more than ten of them.
-template <class CharT> constexpr int digit_of(CharT unit) {
-  if (unit >= CharT('0') && unit <= CharT('9')) {
-    return static_cast<int>(unit - CharT('0'));
-  }
-  if (unit >= CharT('a') && unit <= CharT('z')) {
-    return static_cast<int>(unit - CharT('a')) + 10;
-  }
-  if (unit >= CharT('A') && unit <= CharT('Z')) {
-    return static_cast<int>(unit - CharT('A')) + 10;
-  }
-  return 99;
-}
-
-/// Takes 0x from the beginning of a text if the system allows it and a digit
-/// follows, and finds out which system is meant if nobody has said so.
-template <class CharT>
-constexpr void read_system(basic_string_view<CharT> &text, int &base) {
-  const bool zero = text.starts_with(CharT('0'));
-  if ((base == 0 || base == 16) && zero && text.size() > 2 &&
-      digit_of(text[1]) == digit_of('x') && digit_of(text[2]) < 16) {
-    text.remove_prefix(2);
-    base = 16;
-  }
-  if (base == 0) {
-    base = zero ? 8 : 10;
-  }
-}
-
-/// The whole number at the beginning of a text, as std::stoi() and its
-/// relatives read it.
-template <class Number, class CharT>
-constexpr Number read_number(basic_string_view<CharT> text, size_t *read,
-                             int base) {
-  constexpr bool has_sign = static_cast<Number>(-1) < static_cast<Number>(1);
-  const size_t size = text.size();
-  while (!text.empty() && is_blank(text.front())) {
-    text.remove_prefix(1);
-  }
-  const bool negative = text.starts_with(CharT('-'));
-  if (negative || text.starts_with(CharT('+'))) {
-    text.remove_prefix(1);
-  }
-  read_system(text, base);
-  CTC_REQUIRE(!text.empty() && digit_of(text.front()) < base,
-              "ctc: there is no number at the start of this text");
-  const unsigned long long most =
-      (~0ULL >> (64 - (8 * sizeof(Number)) + (has_sign ? 1 : 0))) +
-      (has_sign && negative ? 1 : 0);
-  unsigned long long value = 0;
-  for (; !text.empty() && digit_of(text.front()) < base;
-       text.remove_prefix(1)) {
-    const auto digit = static_cast<unsigned long long>(digit_of(text.front()));
-    CTC_REQUIRE(value <= (most - digit) / static_cast<unsigned long long>(base),
-                "ctc: this number is too large for its type");
-    value = (value * static_cast<unsigned long long>(base)) + digit;
-  }
-  if (read != nullptr) {
-    *read = size - text.size();
-  }
-  return static_cast<Number>(negative ? 0 - value : value);
-}
-
-} // namespace texts
-} // namespace detail
-
-/// std::basic_string with room for N letters inside itself, and one more for
-/// the terminator.
-CTC_EXPORT template <class CharT, size_t N>
-struct basic_string : detail::string_base<basic_string<CharT, N>, CharT, N> {
-  using base = detail::string_base<basic_string<CharT, N>, CharT, N>;
-  using view_type = basic_string_view<CharT>;
-  using base::npos;
-
-  basic_string() = default;
-  constexpr basic_string(size_t count, CharT unit) {
-    this->append_(count, unit);
-  }
-  template <class It, class = detail::only_iterators<It>>
-  constexpr basic_string(It from, It upto) {
-    this->append_(from, upto);
-  }
-  /// From letters in braces. {3, 'x'} are not two letters, but 'x' three times.
-  template <class Unit, class = detail::when<detail::is_same<Unit, CharT>>>
-  constexpr basic_string(std::initializer_list<Unit> list) {
-    append(list);
-  }
-  template <class Tag, class Range,
-            class = detail::when<detail::is_range_tag<Tag>>>
-  constexpr basic_string(Tag /*from_range*/, Range &&range) {
-    this->append_range(static_cast<Range &&>(range));
-  }
-  /// From a text in quotes, which may have terminators inside.
-  template <size_t M> constexpr basic_string(const CharT (&text)[M]) {
-    this->append_some_(text, M - 1);
-  }
-  /// From an array or a pointer, up to the terminator.
-  template <size_t M> constexpr basic_string(CharT (&text)[M]) { append(text); }
-  template <class Pointer, class = detail::texts::only_places<CharT, Pointer>>
-  constexpr basic_string(Pointer text) {
-    append(text);
-  }
-  /// From everything that has data() and size(). It may be longer than this
-  /// string can be, so that nothing does it by itself.
-  template <class Text, class = detail::texts::only_sized_texts<CharT, Text>>
-  constexpr explicit basic_string(const Text &text) {
-    append(text);
-  }
-  /// From a part of a text, or from as many letters behind a pointer as the
-  /// only number says.
-  template <class Text, class... Count,
-            class = detail::texts::only_texts<CharT, Text>>
-  constexpr basic_string(const Text &text, size_t from, Count... count) {
-    append(text, from, count...);
-  }
-
-  template <class Text, class = detail::texts::only_texts<CharT, Text>>
-  constexpr basic_string &operator=(const Text &text) {
-    assign(text);
-    return *this;
-  }
-  constexpr basic_string &operator=(std::initializer_list<CharT> list) {
-    assign(list);
-    return *this;
-  }
-  constexpr basic_string &operator=(CharT unit) {
-    assign(1, unit);
-    return *this;
-  }
-
-  /// The text with a zero behind it, for functions of C.
-  constexpr const CharT *c_str() const noexcept { return this->data(); }
-  /// A copy with another capacity.
-  template <size_t M> constexpr basic_string<CharT, M> with_capacity() const {
-    return {this->begin(), this->end()};
-  }
-  using base::substr;
-  /// A copy of a part whose place is known while compiling, with just as much
-  /// room as it can need.
-  template <size_t From, size_t Count = npos> constexpr auto substr() const {
-    static_assert(From <= N, "ctc: the text ends in front of this position");
-    return basic_string<CharT, (Count < N - From ? Count : N - From)>(
-        substr(From, Count));
-  }
-
-  // What append(), assign(), insert() and replace() put into the string is a
-  // text, a part of a text, a pointer and the number of letters behind it, a
-  // number and a letter, or two iterators. A place is a number or an iterator.
-
-  template <class First, class... Rest,
-            class = detail::texts::only_letters<CharT, First>>
-  constexpr basic_string &append(const First &first, const Rest &...rest) {
-    if constexpr (detail::texts::are_a_text<CharT, First, Rest...>) {
-      const view_type text = detail::texts::view_of<CharT>(first, rest...);
-      this->append_some_(text.data_, text.size_);
-    } else if constexpr (detail::is_whole_number<First>) {
-      this->append_(static_cast<size_t>(first), static_cast<CharT>(rest)...);
-    } else {
-      this->append_(first, rest...);
-    }
-    return *this;
-  }
-  constexpr basic_string &append(std::initializer_list<CharT> list) {
-    return append(list.begin(), list.end());
-  }
-
-  template <class First, class... Rest,
-            class = detail::texts::only_letters<CharT, First>>
-  constexpr basic_string &assign(const First &first, const Rest &...rest) {
-    return change(0, npos, first, rest...);
-  }
-  constexpr basic_string &assign(std::initializer_list<CharT> list) {
-    return assign(list.begin(), list.size());
-  }
-
-  template <class Place, class First, class... Rest,
-            class = detail::texts::only_letters<CharT, First>>
-  constexpr decltype(auto) insert(Place where, const First &first,
-                                  const Rest &...rest) {
-    if constexpr (detail::is_whole_number<Place>) {
-      return change(static_cast<size_t>(where), 0, first, rest...);
-    } else {
-      const size_t at = this->number_of_(where);
-      change(at, 0, first, rest...);
-      return this->begin() + at;
-    }
-  }
-  template <class Place, class = detail::texts::only_places<CharT, Place>>
-  constexpr CharT *insert(Place where, CharT unit) {
-    return insert(where, 1, unit);
-  }
-  template <class Place, class = detail::texts::only_places<CharT, Place>>
-  constexpr CharT *insert(Place where, std::initializer_list<CharT> list) {
-    return insert(where, list.begin(), list.size());
-  }
-
-  /// The part begins at a place, and a number of letters or another place says
-  /// where it ends.
-  template <class Place, class End, class First, class... Rest,
-            class = detail::texts::only_letters<CharT, First>>
-  constexpr basic_string &replace(Place from, End upto, const First &first,
-                                  const Rest &...rest) {
-    if constexpr (detail::is_whole_number<Place>) {
-      return change(static_cast<size_t>(from), static_cast<size_t>(upto), first,
-                    rest...);
-    } else {
-      return change(this->number_of_(from), static_cast<size_t>(upto - from),
-                    first, rest...);
-    }
-  }
-  template <class Place, class = detail::texts::only_places<CharT, Place>>
-  constexpr basic_string &replace(Place from, Place upto,
-                                  std::initializer_list<CharT> list) {
-    return replace(from, upto, list.begin(), list.size());
-  }
-  template <class Range>
-  constexpr basic_string &replace_with_range(const CharT *from,
-                                             const CharT *upto, Range &&range) {
-    return replace(from, upto,
-                   basic_string(from_range, static_cast<Range &&>(range)));
-  }
-
-  // It is a template because otherwise the number 0 could be a place as well.
-  template <class Place, class... End,
-            class = detail::texts::only_places<CharT, Place>>
-  constexpr CharT *erase(Place from, End... upto) {
-    return base::erase(from, upto...);
-  }
-  constexpr basic_string &erase(size_t at = 0, size_t count = npos) {
-    return change(at, count, view_type());
-  }
-
-  template <class Text, class = detail::texts::only_texts<CharT, Text>>
-  constexpr basic_string &operator+=(const Text &text) {
-    return append(text);
-  }
-  constexpr basic_string &operator+=(std::initializer_list<CharT> list) {
-    return append(list);
-  }
-  constexpr basic_string &operator+=(CharT unit) {
-    this->add_(unit);
-    return *this;
-  }
-
-  /// Lets a function write into the string: it gets the place and the number of
-  /// letters that there is room for, and gives the number that it has written.
-  template <class Operation>
-  constexpr void resize_and_overwrite(size_t count, Operation operation) {
-    this->resize(count);
-    this->cut_(static_cast<size_t>(
-        static_cast<Operation &&>(operation)(this->data(), count)));
-  }
-
-private:
-  /// Puts letters in the place of a part of this text.
-  template <class First, class... Rest>
-  constexpr basic_string &change(size_t at, size_t count, const First &first,
-                                 const Rest &...rest) {
-    count = this->substr(at, count).size();
-    if constexpr (detail::texts::are_a_text<CharT, First, Rest...>) {
-      const view_type by = detail::texts::view_of<CharT>(first, rest...);
-      if (!moves_with(by, at, count)) {
-        return change_to(at, count, by);
-      }
-    }
-    return change_to(at, count, basic_string().append(first, rest...).view());
-  }
-  /// Whether letters may be a part of this text that other letters are written
-  /// to before they are read. While compiling, nobody can ask where they are.
-  constexpr bool moves_with(view_type by, size_t at, size_t count) const {
-    if (by.empty() || at == this->size_ || (at == 0 && count == this->size_)) {
-      return false;
-    }
-    const CharT *const here = this->data();
-    return __builtin_is_constant_evaluated() ||
-           (by.end() > here && by.begin() < here + this->size_);
-  }
-  constexpr basic_string &change_to(size_t at, size_t count, view_type by) {
-    const size_t before = this->size_;
-    const size_t size = before - count + by.size();
-    CTC_REQUIRE(by.size() <= N - (before - count),
-                "ctc: more letters than the capacity");
-    if (by.size() != count) {
-      detail::slide(this->places_.items, at + by.size(), at + count,
-                    before - count - at);
-    }
-    detail::copy_to(this->places_.items, at, by.data(), by.size());
-    detail::vacate(this->places_.items, size, before);
-    this->end_at_(size);
-    return *this;
-  }
-};
-
-template <class CharT, size_t M>
-basic_string(const CharT (&)[M]) -> basic_string<CharT, M - 1>;
-
-CTC_EXPORT template <size_t N> using string = basic_string<char, N>;
-CTC_EXPORT template <size_t N> using wstring = basic_string<wchar_t, N>;
-CTC_EXPORT template <size_t N> using u16string = basic_string<char16_t, N>;
-CTC_EXPORT template <size_t N> using u32string = basic_string<char32_t, N>;
-#ifdef __cpp_char8_t
-CTC_EXPORT template <size_t N> using u8string = basic_string<char8_t, N>;
-#endif
-
-/// A string with just as much room as a text in quotes needs.
-CTC_EXPORT template <class CharT, size_t M>
-constexpr basic_string<CharT, M - 1> make_string(const CharT (&text)[M]) {
-  return text;
-}
-
-/// The sum of a string and a text or a letter has room for both.
-CTC_EXPORT template <class CharT, size_t N, class Part,
-                     class = detail::texts::only_parts<CharT, Part>>
-constexpr auto operator+(const basic_string<CharT, N> &a, const Part &b) {
-  basic_string<CharT, N + detail::texts::most_letters<CharT, Part>> sum(a);
-  sum += b;
-  return sum;
-}
-CTC_EXPORT template <
-    class Part, class CharT, size_t N,
-    class = detail::texts::only_parts<CharT, Part>,
-    class = detail::when<(!__is_class(Part) ||
-                          detail::texts::most_letters<CharT, Part> == 0)>>
-constexpr auto operator+(const Part &a, const basic_string<CharT, N> &b) {
-  basic_string<CharT, N + detail::texts::most_letters<CharT, Part>> sum;
-  sum += a;
-  sum += b;
-  return sum;
-}
-
-/// A whole number as a text.
-CTC_EXPORT template <class Number, size_t Digits = 20,
-                     class = detail::when<detail::is_whole_number<Number>>>
-constexpr string<Digits> to_string(Number value) {
-  const bool negative =
-      value < static_cast<Number>(1) && value != static_cast<Number>(0);
-  auto rest = static_cast<unsigned long long>(value);
-  if (negative) {
-    rest = 0 - rest;
-  }
-  char digits[Digits]{};
-  size_t first = Digits;
-  do {
-    digits[--first] = static_cast<char>('0' + (rest % 10));
-    rest /= 10;
-  } while (rest > 0);
-  if (negative) {
-    digits[--first] = '-';
-  }
-  return {digits + first, digits + Digits};
-}
-
-/// The whole number at the beginning of a text, as in std. A text without one,
-/// or with one that is too large, breaks a promise: it is a compile error while
-/// compiling, and ends the program at run time.
-CTC_EXPORT template <class Text, class CharT = detail::texts::letter_of<Text>>
-constexpr int stoi(const Text &text, size_t *read = nullptr, int base = 10) {
-  return detail::texts::read_number<int>(detail::texts::view_of<CharT>(text),
-                                         read, base);
-}
-CTC_EXPORT template <class Text, class CharT = detail::texts::letter_of<Text>>
-constexpr long stol(const Text &text, size_t *read = nullptr, int base = 10) {
-  return detail::texts::read_number<long>(detail::texts::view_of<CharT>(text),
-                                          read, base);
-}
-CTC_EXPORT template <class Text, class CharT = detail::texts::letter_of<Text>>
-constexpr unsigned long stoul(const Text &text, size_t *read = nullptr,
-                              int base = 10) {
-  return detail::texts::read_number<unsigned long>(
-      detail::texts::view_of<CharT>(text), read, base);
-}
-CTC_EXPORT template <class Text, class CharT = detail::texts::letter_of<Text>>
-constexpr long long stoll(const Text &text, size_t *read = nullptr,
-                          int base = 10) {
-  return detail::texts::read_number<long long>(
-      detail::texts::view_of<CharT>(text), read, base);
-}
-CTC_EXPORT template <class Text, class CharT = detail::texts::letter_of<Text>>
-constexpr unsigned long long stoull(const Text &text, size_t *read = nullptr,
-                                    int base = 10) {
-  return detail::texts::read_number<unsigned long long>(
-      detail::texts::view_of<CharT>(text), read, base);
-}
-
-/// Reads a word from a stream of std. A word that is longer than the string
-/// stays in the stream from there on, as it does for an array of letters.
-CTC_EXPORT template <class Stream, class CharT, size_t N>
-auto operator>>(Stream &in, basic_string<CharT, N> &text)
-    -> decltype((in.rdbuf()->snextc(), in)) {
-  using traits = typename Stream::traits_type;
-  const typename detail::texts::reader<Stream>::sentry ready(in);
-  if (!ready) {
-    return in;
-  }
-  text.clear();
-  const size_t most = in.width() > 0 && static_cast<size_t>(in.width()) < N
-                          ? static_cast<size_t>(in.width())
-                          : N;
-  auto next = in.rdbuf()->sgetc();
-  for (; !traits::eq_int_type(next, traits::eof()) && text.size() < most &&
-         !detail::texts::is_blank(traits::to_char_type(next));
-       next = in.rdbuf()->snextc()) {
-    text.push_back(traits::to_char_type(next));
-  }
-  in.width(0);
-  if (traits::eq_int_type(next, traits::eof())) {
-    in.setstate(Stream::eofbit);
-  }
-  if (text.empty()) {
-    in.setstate(Stream::failbit);
-  }
-  return in;
-}
-
-/// Reads up to a letter, which is taken from the stream as well. When there are
-/// more in front of it than the string has room for, the stream fails behind
-/// the last one that it took, as it does for an array of letters.
-CTC_EXPORT template <class Stream, class CharT, size_t N>
-auto getline(Stream &in, basic_string<CharT, N> &text, CharT end)
-    -> decltype((in.rdbuf()->snextc(), in)) {
-  using traits = typename Stream::traits_type;
-  const typename detail::texts::reader<Stream>::sentry ready(in, true);
-  if (!ready) {
-    return in;
-  }
-  text.clear();
-  for (auto next = in.rdbuf()->sgetc();; next = in.rdbuf()->snextc()) {
-    if (traits::eq_int_type(next, traits::eof())) {
-      in.setstate(text.empty() ? Stream::eofbit | Stream::failbit
-                               : Stream::eofbit);
-      return in;
-    }
-    if (traits::to_char_type(next) == end) {
-      in.rdbuf()->sbumpc();
-      return in;
-    }
-    if (text.full()) {
-      in.setstate(Stream::failbit);
-      return in;
-    }
-    text.push_back(traits::to_char_type(next));
-  }
-}
-/// Reads a line.
-CTC_EXPORT template <class Stream, class CharT, size_t N>
-auto getline(Stream &in, basic_string<CharT, N> &text)
-    -> decltype(getline(in, text, CharT('\n'))) {
-  return getline(in, text, CharT('\n'));
-}
 
 } // namespace ctc
 
