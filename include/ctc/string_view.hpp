@@ -200,7 +200,7 @@ private:
   static constexpr int first_difference(const CharT *a, const CharT *b,
                                         size_t size) {
     if (is_narrow<CharT> && !__builtin_is_constant_evaluated()) {
-      return __builtin_memcmp(a, b, size);
+      return size == 0 ? 0 : __builtin_memcmp(a, b, size);
     }
     for (; size > 0; --size, ++a, ++b) {
       if (comes_first(*a, *b)) {

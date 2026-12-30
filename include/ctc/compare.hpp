@@ -21,7 +21,8 @@ constexpr bool same_elements(A a, B b, size_t count) {
 template <class T>
 constexpr bool same_bytes(const T *a, const T *b, size_t count) {
   if (compares_as_bytes<T> && !__builtin_is_constant_evaluated()) {
-    return __builtin_memcmp(a, b, count * sizeof(T)) == 0;
+    // An empty view may be a null pointer, and memcmp() must not get one.
+    return count == 0 || __builtin_memcmp(a, b, count * sizeof(T)) == 0;
   }
   return same_elements(a, b, count);
 }

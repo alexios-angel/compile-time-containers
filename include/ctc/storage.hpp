@@ -272,7 +272,9 @@ constexpr void copy_to(T (&all)[M], size_t to, It from, size_t many) {
   constexpr bool is_near = is_same<It, T *> || is_same<It, const T *>;
   if constexpr (is_near && __is_trivially_copyable(T)) {
     if (CTC_CAN_MOVE_MEMORY()) {
-      CTC_MOVE_MEMORY(static_cast<void *>(all + to), from, many * sizeof(T));
+      // An empty view may be a null pointer, and memmove() must not get one.
+      CTC_MOVE_MEMORY(static_cast<void *>(all + to), many == 0 ? all : from,
+                      many * sizeof(T));
       return;
     }
   }
