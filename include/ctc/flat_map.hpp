@@ -206,6 +206,10 @@ struct flat_pairs : flat<sorted<Kind, Self, Key, pair<Key, Value>,
   constexpr const mapped_container_type &values() const noexcept {
     return this->elements_.values_;
   }
+  /// Keys are compared with keys, and values with values.
+  template <class Other> constexpr bool same_as_(const Other &other) const {
+    return keys() == other.keys() && values() == other.values();
+  }
   /// Gives away the vectors with all keys and all values.
   constexpr containers extract() && {
     containers taken{
