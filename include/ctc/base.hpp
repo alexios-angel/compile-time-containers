@@ -48,6 +48,14 @@ extern "C" __declspec(noreturn) void __fastfail(unsigned int);
 #define CTC_COLD __attribute__((cold, noinline))
 #endif
 
+// MSVC gives each empty base but the first one a byte of its own, if it isn't
+// told that it can do without.
+#ifdef _MSC_VER
+#define CTC_EMPTY_BASES __declspec(empty_bases)
+#else
+#define CTC_EMPTY_BASES
+#endif
+
 // GCC knows this trait only under its old name.
 #if defined(__clang__) || defined(_MSC_VER)
 #define CTC_IS_TRIVIALLY_DESTRUCTIBLE(...)                                     \

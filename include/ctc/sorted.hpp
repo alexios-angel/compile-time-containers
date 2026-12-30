@@ -20,7 +20,7 @@ using sorted_base =
 /// move when one comes or goes.
 template <class Kind, class Self, class Key, class T, class Row, class Compare,
           bool Several>
-struct sorted
+struct CTC_EMPTY_BASES sorted
     : with_keys<sorted_base<Kind, Self, Key, T, Row>, Self, Key, T, Several>,
       function_of<Compare> {
   using core =

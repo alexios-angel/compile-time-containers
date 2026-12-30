@@ -54,8 +54,9 @@ template <size_t N> struct buckets<N, false> {
 /// Elements in the order in which they came, and the buckets that know their
 /// places.
 template <class T, size_t N, bool Hashes>
-struct table : linked<void, table<T, N, Hashes>, T, N, counted_way>,
-               buckets<N, Hashes> {
+struct CTC_EMPTY_BASES table
+    : linked<void, table<T, N, Hashes>, T, N, counted_way>,
+      buckets<N, Hashes> {
   using list = linked<void, table<T, N, Hashes>, T, N, counted_way>;
   constexpr buckets<N, Hashes> &buckets_() noexcept { return *this; }
   constexpr const buckets<N, Hashes> &buckets_() const noexcept {
@@ -120,10 +121,11 @@ inline constexpr bool uses_hashes =
 template <class Kind, class Self, class Key, class T, size_t N, class Hash,
           class KeyEqual, bool Several,
           class Elements = elements<T, N, uses_hashes<Key, N, Hash>>>
-struct hashed : with_keys<hashed_base<Kind, Self, Key, T, Elements>, Self, Key,
-                          T, Several>,
-                function_of<choose<is_same<Hash, void>, hash, Hash>, 0>,
-                function_of<KeyEqual, 1> {
+struct CTC_EMPTY_BASES hashed
+    : with_keys<hashed_base<Kind, Self, Key, T, Elements>, Self, Key, T,
+                Several>,
+      function_of<choose<is_same<Hash, void>, hash, Hash>, 0>,
+      function_of<KeyEqual, 1> {
   using iterator = typename hashed_base<Kind, Self, Key, T, Elements>::iterator;
   using const_iterator =
       typename hashed_base<Kind, Self, Key, T, Elements>::const_iterator;

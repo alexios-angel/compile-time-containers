@@ -37,7 +37,7 @@ queue(Container)
 /// largest element is on top.
 CTC_EXPORT template <class T, size_t N, class Compare = less,
                      class Container = vector<T, N>>
-struct priority_queue
+struct CTC_EMPTY_BASES priority_queue
     : detail::adaptor<detail::priority_queue_kind,
                       priority_queue<T, N, Compare, Container>, T, Container>,
       detail::function_of<Compare> {

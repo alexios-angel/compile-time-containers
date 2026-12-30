@@ -81,8 +81,8 @@ using row_base = choose<
 /// made of. A ring has one more place than it has elements, so that its begin
 /// and its end are never the same place.
 template <class Kind, class Self, class T, size_t N, shape Shape>
-struct row : row_base<Kind, Self, T, N, Shape>,
-             first_place<Shape == shape::ring> {
+struct CTC_EMPTY_BASES row : row_base<Kind, Self, T, N, Shape>,
+                             first_place<Shape == shape::ring> {
   static constexpr bool is_ring = Shape == shape::ring;
   static constexpr bool at_once = spare_of<T> != spare::nothing;
   static constexpr size_t room = Shape == shape::line ? N : N + 1;

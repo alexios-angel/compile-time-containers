@@ -82,6 +82,14 @@ extern "C" __declspec(noreturn) void __fastfail(unsigned int);
 #define CTC_COLD __attribute__((cold, noinline))
 #endif
 
+// MSVC gives each empty base but the first one a byte of its own, if it isn't
+// told that it can do without.
+#ifdef _MSC_VER
+#define CTC_EMPTY_BASES __declspec(empty_bases)
+#else
+#define CTC_EMPTY_BASES
+#endif
+
 // GCC knows this trait only under its old name.
 #if defined(__clang__) || defined(_MSC_VER)
 #define CTC_IS_TRIVIALLY_DESTRUCTIBLE(...)                                     \
@@ -1507,8 +1515,8 @@ using row_base = choose<
 /// made of. A ring has one more place than it has elements, so that its begin
 /// and its end are never the same place.
 template <class Kind, class Self, class T, size_t N, shape Shape>
-struct row : row_base<Kind, Self, T, N, Shape>,
-             first_place<Shape == shape::ring> {
+struct CTC_EMPTY_BASES row : row_base<Kind, Self, T, N, Shape>,
+                             first_place<Shape == shape::ring> {
   static constexpr bool is_ring = Shape == shape::ring;
   static constexpr bool at_once = spare_of<T> != spare::nothing;
   static constexpr size_t room = Shape == shape::line ? N : N + 1;
@@ -4097,7 +4105,7 @@ using sorted_base =
 /// move when one comes or goes.
 template <class Kind, class Self, class Key, class T, class Row, class Compare,
           bool Several>
-struct sorted
+struct CTC_EMPTY_BASES sorted
     : with_keys<sorted_base<Kind, Self, Key, T, Row>, Self, Key, T, Several>,
       function_of<Compare> {
   using core =
@@ -5734,7 +5742,7 @@ queue(Container)
 /// largest element is on top.
 CTC_EXPORT template <class T, size_t N, class Compare = less,
                      class Container = vector<T, N>>
-struct priority_queue
+struct CTC_EMPTY_BASES priority_queue
     : detail::adaptor<detail::priority_queue_kind,
                       priority_queue<T, N, Compare, Container>, T, Container>,
       detail::function_of<Compare> {
@@ -6144,8 +6152,9 @@ template <size_t N> struct buckets<N, false> {
 /// Elements in the order in which they came, and the buckets that know their
 /// places.
 template <class T, size_t N, bool Hashes>
-struct table : linked<void, table<T, N, Hashes>, T, N, counted_way>,
-               buckets<N, Hashes> {
+struct CTC_EMPTY_BASES table
+    : linked<void, table<T, N, Hashes>, T, N, counted_way>,
+      buckets<N, Hashes> {
   using list = linked<void, table<T, N, Hashes>, T, N, counted_way>;
   constexpr buckets<N, Hashes> &buckets_() noexcept { return *this; }
   constexpr const buckets<N, Hashes> &buckets_() const noexcept {
@@ -6210,10 +6219,11 @@ inline constexpr bool uses_hashes =
 template <class Kind, class Self, class Key, class T, size_t N, class Hash,
           class KeyEqual, bool Several,
           class Elements = elements<T, N, uses_hashes<Key, N, Hash>>>
-struct hashed : with_keys<hashed_base<Kind, Self, Key, T, Elements>, Self, Key,
-                          T, Several>,
-                function_of<choose<is_same<Hash, void>, hash, Hash>, 0>,
-                function_of<KeyEqual, 1> {
+struct CTC_EMPTY_BASES hashed
+    : with_keys<hashed_base<Kind, Self, Key, T, Elements>, Self, Key, T,
+                Several>,
+      function_of<choose<is_same<Hash, void>, hash, Hash>, 0>,
+      function_of<KeyEqual, 1> {
   using iterator = typename hashed_base<Kind, Self, Key, T, Elements>::iterator;
   using const_iterator =
       typename hashed_base<Kind, Self, Key, T, Elements>::const_iterator;
