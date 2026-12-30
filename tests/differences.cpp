@@ -112,6 +112,7 @@ CHECK(are_in_order<ctc::flat_map<int, int, 7>, as_value>());
 CHECK(are_in_order<ctc::flat_multimap<int, int, 7>, as_key>());
 CHECK(are_in_order<ctc::flat_multimap<int, int, 7>, as_value>());
 CHECK(are_noticed<ctc::bitset<140>, with_bit>());
+CHECK(are_in_order<ctc::inplace_vector<int, 7>, with_push_back>());
 CHECK(are_noticed<ctc::unordered_set<int, 7>, with_insert>());
 CHECK(are_noticed<ctc::unordered_multiset<int, 7>, with_insert>());
 CHECK(are_noticed<ctc::unordered_map<int, int, 7>, as_key>());

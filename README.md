@@ -124,6 +124,7 @@ See [Install](#install).
 | You want | Take |
 |---|---|
 | a list of things, or you don't know yet | `ctc::vector<T, N>` |
+| a list that can say that it is full | `ctc::inplace_vector<T, N>`, as in C++26 |
 | exactly N things, always | `ctc::array<T, N>` |
 | N times yes or no | `ctc::bitset<N>` |
 | text | `ctc::string<N>`, and `ctc::string_view` to look at a part of one |
@@ -221,6 +222,17 @@ version 4.2 has 11 letters
 ```
 
 A `ctc::string` turns into a `std::string_view` by itself, so every function that takes one of those takes it, too.
+
+### Ask whether there is room
+
+A `ctc::vector` that is full ends the program if it gets one more. An `inplace_vector` can do without:
+
+```c++
+ctc::inplace_vector<int, 2> seats{1, 2};
+if (!seats.try_push_back(3)) {
+  std::cout << "there is no seat for " << 3 << "\n"; // there is no seat for 3
+}
+```
 
 ### Take only the room that you need
 
@@ -447,6 +459,9 @@ And this is there, but not quite the same:
 - **A pointer to a member isn't a function** for `cfunction`. Use a lambda.
 - **`sorted_unique` and `sorted_equivalent` are looked at, not believed.** If it isn't true, the container sorts.
 - **`flat_map{{1, 'a'}, {1, 'b'}}` keeps the first value**, as in `std`. Only `map` and `unordered_map` keep the last.
+- **`try_push_back` and `try_emplace_back` give a pointer**, where C++26 has a `std::optional<T &>`. `if (auto added =
+  v.try_push_back(x))` and `*added` work with both. `try_append_range` was in earlier drafts and is still here.
+  `unchecked_push_back` looks whether there is room, too.
 - **`forward_list` knows its `size()`.**
 
 ### C++17 and C++20
