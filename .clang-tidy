@@ -61,8 +61,10 @@ HeaderFilterRegex: 'include/ctc'
 FormatStyle: file
 
 CheckOptions:
-  # A function should fit on a screen and into a head.
+  # A function should fit on a screen and into a head. Nobody who reads it sees
+  # what a macro is made of.
   readability-function-cognitive-complexity.Threshold: 15
+  readability-function-cognitive-complexity.IgnoreMacros: true
   readability-function-size.LineThreshold: 48
   readability-function-size.NestingThreshold: 3
   readability-function-size.ParameterThreshold: 6
