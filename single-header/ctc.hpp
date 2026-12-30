@@ -446,9 +446,9 @@ struct reverse_iterator
     ++current;
     return *this;
   }
-  template <class I = It>
+  template <class Same = It>
   constexpr auto operator+=(difference_type by)
-      -> decltype(detail::some<I &>() += by, *this) {
+      -> decltype(detail::some<Same &>() += by, *this) {
     current += -by;
     return *this;
   }
@@ -560,13 +560,13 @@ CTC_EXPORT template <class T, size_t N> struct array {
 template <class T, class... More>
 array(T, More...) -> array<T, 1 + sizeof...(More)>;
 
-CTC_EXPORT template <size_t I, class T, size_t N>
+CTC_EXPORT template <size_t Index, class T, size_t N>
 constexpr T &get(array<T, N> &from) {
-  return from[I];
+  return from[Index];
 }
-CTC_EXPORT template <size_t I, class T, size_t N>
+CTC_EXPORT template <size_t Index, class T, size_t N>
 constexpr const T &get(const array<T, N> &from) {
-  return from[I];
+  return from[Index];
 }
 
 /// An array from one of the language.
@@ -784,7 +784,7 @@ private:
       }
     }
     CTC_CONSTEXPR_20 void copy_to(cfunction &other) const override {
-      other.hold(F(function));
+      other.hold(static_cast<F>(function));
     }
     CTC_CONSTEXPR_20 void move_to(cfunction &other) noexcept override {
       other.hold(static_cast<F &&>(function));
@@ -801,7 +801,7 @@ private:
   template <class F> CTC_CONSTEXPR_20 void hold(F &&function) {
     if constexpr (sizeof(holder<F>) <= sizeof(room_) &&
                   alignof(holder<F>) <= alignof(void *) &&
-                  noexcept(F(static_cast<F &&>(function)))) {
+                  noexcept(static_cast<F>(static_cast<F &&>(function)))) {
       if (!__builtin_is_constant_evaluated()) {
         function_ =
             ::new (CTC_AT(room_)) holder<F>(static_cast<F &&>(function));
@@ -1057,25 +1057,25 @@ template <size_t...> struct numbers {};
 using eight = numbers<0, 1, 2, 3, 4, 5, 6, 7>;
 using sixteen = numbers<0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15>;
 
-template <class T, size_t M, size_t... I>
+template <class T, size_t M, size_t... Index>
 constexpr void copy_some(T (&all)[M], size_t to, const T *from,
-                         numbers<I...> /*how many*/) {
-  ((all[to + I] = from[I]), ...);
+                         numbers<Index...> /*how many*/) {
+  ((all[to + Index] = from[Index]), ...);
 }
-template <class T, size_t M, size_t... I>
+template <class T, size_t M, size_t... Index>
 constexpr void fill_some(T (&all)[M], size_t from, const T &value,
-                         numbers<I...> /*how many*/) {
-  ((all[from + I] = value), ...);
+                         numbers<Index...> /*how many*/) {
+  ((all[from + Index] = value), ...);
 }
-template <class T, size_t M, size_t... I>
+template <class T, size_t M, size_t... Index>
 constexpr void slide_some_down(T (&all)[M], size_t to, size_t from,
-                               numbers<I...> /*how many*/) {
-  ((all[to + I] = all[from + I]), ...);
+                               numbers<Index...> /*how many*/) {
+  ((all[to + Index] = all[from + Index]), ...);
 }
-template <class T, size_t M, size_t... I>
+template <class T, size_t M, size_t... Index>
 constexpr void slide_some_up(T (&all)[M], size_t to, size_t from,
-                             numbers<I...> /*how many*/) {
-  ((all[to - I] = all[from - I]), ...);
+                             numbers<Index...> /*how many*/) {
+  ((all[to - Index] = all[from - Index]), ...);
 }
 
 /// Copies elements into places that aren't used, from a pointer or from another
@@ -2993,19 +2993,19 @@ constexpr pair<First, Second> make_pair(First first, Second second) {
   return {static_cast<First &&>(first), static_cast<Second &&>(second)};
 }
 
-CTC_EXPORT template <size_t I, class First, class Second>
+CTC_EXPORT template <size_t Index, class First, class Second>
 constexpr auto &get(pair<First, Second> &from) {
-  static_assert(I < 2, "ctc: a pair has two parts");
-  if constexpr (I == 0) {
+  static_assert(Index < 2, "ctc: a pair has two parts");
+  if constexpr (Index == 0) {
     return from.first;
   } else {
     return from.second;
   }
 }
-CTC_EXPORT template <size_t I, class First, class Second>
+CTC_EXPORT template <size_t Index, class First, class Second>
 constexpr const auto &get(const pair<First, Second> &from) {
-  static_assert(I < 2, "ctc: a pair has two parts");
-  if constexpr (I == 0) {
+  static_assert(Index < 2, "ctc: a pair has two parts");
+  if constexpr (Index == 0) {
     return from.first;
   } else {
     return from.second;
