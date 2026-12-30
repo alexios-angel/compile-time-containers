@@ -966,11 +966,12 @@ constexpr void slide_some_up(T (&all)[M], size_t to, size_t from,
 template <class T, size_t M, class It>
 constexpr void copy_to(T (&all)[M], size_t to, It from, size_t many) {
   constexpr bool is_near = is_same<It, T *> || is_same<It, const T *>;
+  if (many == 0) {
+    return; // from may be a null pointer then, and memmove() must not get one
+  }
   if constexpr (is_near && __is_trivially_copyable(T)) {
     if (CTC_CAN_MOVE_MEMORY()) {
-      // An empty view may be a null pointer, and memmove() must not get one.
-      CTC_MOVE_MEMORY(static_cast<void *>(all + to), many == 0 ? all : from,
-                      many * sizeof(T));
+      CTC_MOVE_MEMORY(static_cast<void *>(all + to), from, many * sizeof(T));
       return;
     }
   }
