@@ -20,7 +20,7 @@ PCH := include/ctc.hpp.gch
 PCH_USE =
 endif
 
-TESTS := $(wildcard tests/*.cpp)
+TESTS := $(wildcard tests/cxx20/*.cpp)
 OBJECTS := $(TESTS:%.cpp=%.o)
 DEPENDENCY_FILES := $(OBJECTS:%.o=%.d)
 
