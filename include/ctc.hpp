@@ -5,6 +5,7 @@
 #include "ctc/cfunction.hpp"
 #include "ctc/pair.hpp"
 #include "ctc/string.hpp"
+#include "ctc/string_view.hpp"
 #include "ctc/array.hpp"
 #include "ctc/vector.hpp"
 #include "ctc/deque.hpp"
