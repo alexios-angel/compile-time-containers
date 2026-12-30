@@ -57,17 +57,17 @@ itself. It has nothing to give back, and so it may stay.
 - **It is light.** This is what an `#include` costs the compiler, in millions of instructions (GCC 13, C++20):
 
   ```text
-  <ctc/vector.hpp> ████ 73
+  <ctc/vector.hpp> ████ 74
   <vector>         ███████████████████████████████████ 627
-  <ctc/string.hpp> ██████ 100
+  <ctc/string.hpp> ██████ 102
   <string>         ████████████████████████████████████████████████ 863
-  <ctc/map.hpp>    █████ 97
+  <ctc/map.hpp>    █████ 98
   <map>            ███████████████████████████████ 565
-  <ctc.hpp>        ███████████ 189, and that is all of it
+  <ctc.hpp>        ████████████ 224, and that is all of it
   ```
 
 - **It is fast when it runs, too.** Everything lies side by side, and nothing is ever allocated. Over 176 operations
-  with 8, 64 and 1,000 elements, ctc needs 58 % of the time that `std` needs with GCC 16, and 54 % with clang 23.
+  with 8, 64 and 1,000 elements, ctc needs 64 % of the time that `std` needs with GCC 16, and 56 % with clang 23.
   [Some are slower](#what-it-costs).
 - **It never asks for memory.** That makes it good for firmware, drivers, games and audio, where `new` isn't welcome.
   (Only a [`cfunction`](#keep-a-function) with a large function in it does.)
@@ -505,24 +505,29 @@ And this is there, but not quite the same:
 
 | | GCC 13 | GCC 16 | clang 23 |
 |---|---|---|---|
-| `array` | 44 (`std`: 279) | 58 (`std`: 368) | 71 (`std`: 346) |
-| `vector` | 73 (`std`: 627) | 87 (`std`: 777) | 100 (`std`: 819) |
-| `string` | 100 (`std`: 863) | 115 (`std`: 1133) | 126 (`std`: 941) |
-| `string_view` | 65 (`std`: 428) | 80 (`std`: 612) | 92 (`std`: 520) |
-| `deque` | 73 (`std`: 548) | 88 (`std`: 705) | 100 (`std`: 637) |
-| `list` | 74 (`std`: 478) | 89 (`std`: 675) | 98 (`std`: 577) |
-| `forward_list` | 74 (`std`: 494) | 89 (`std`: 662) | 98 (`std`: 593) |
-| `set` | 96 (`std`: 555) | 111 (`std`: 733) | 120 (`std`: 654) |
-| `map` | 97 (`std`: 565) | 112 (`std`: 744) | 120 (`std`: 661) |
-| `unordered_set` | 120 (`std`: 665) | 135 (`std`: 825) | 139 (`std`: 749) |
-| `unordered_map` | 120 (`std`: 674) | 135 (`std`: 833) | 140 (`std`: 758) |
-| `stack` | 75 (`std`: 553) | 90 (`std`: 719) | 102 (`std`: 647) |
-| `queue` | 80 (`std`: 698) | 95 (`std`: 874) | 107 (`std`: 891) |
-| `cfunction` | 40 (`std`: 996) | 54 (`std`: 1080) | 67 (`std`: 1063) |
-| all of `<ctc.hpp>` | 189 | 205 | 200 |
+| `array` | 45 (`std`: 279) | 58 (`std`: 368) | 72 (`std`: 346) |
+| `vector` | 74 (`std`: 627) | 89 (`std`: 777) | 101 (`std`: 820) |
+| `inplace_vector` | 75 | 90 | 102 |
+| `string` | 102 (`std`: 863) | 117 (`std`: 1133) | 128 (`std`: 942) |
+| `string_view` | 67 (`std`: 428) | 82 (`std`: 612) | 94 (`std`: 521) |
+| `deque` | 75 (`std`: 548) | 89 (`std`: 705) | 102 (`std`: 638) |
+| `list` | 76 (`std`: 478) | 91 (`std`: 675) | 100 (`std`: 576) |
+| `forward_list` | 76 (`std`: 494) | 91 (`std`: 662) | 100 (`std`: 594) |
+| `set` | 98 (`std`: 555) | 113 (`std`: 734) | 122 (`std`: 654) |
+| `map` | 98 (`std`: 565) | 113 (`std`: 744) | 122 (`std`: 661) |
+| `flat_set` | 100 | 115 | 124 |
+| `flat_map` | 109 | 124 | 131 |
+| `unordered_set` | 122 (`std`: 665) | 137 (`std`: 825) | 142 (`std`: 750) |
+| `unordered_map` | 122 (`std`: 674) | 138 (`std`: 834) | 142 (`std`: 756) |
+| `stack` | 77 (`std`: 553) | 91 (`std`: 719) | 103 (`std`: 648) |
+| `queue` | 82 (`std`: 698) | 97 (`std`: 874) | 108 (`std`: 890) |
+| `bitset` | 112 (`std`: 894) | 127 (`std`: 1175) | 136 (`std`: 967) |
+| `span` | 45 (`std`: 352) | 58 (`std`: 537) | 72 (`std`: 470) |
+| `cfunction` | 41 (`std`: 996) | 54 (`std`: 1080) | 68 (`std`: 1063) |
+| all of `<ctc.hpp>` | 224 | 241 | 229 |
 
 **To use while compiling.** 1,000 `push_back`, 500 insertions into a `map` and 10,000 letters for a `string` take
-114 thousand steps with clang 23 and 3.0 million with GCC 16, all three together. The compilers stop at 1 million
+111 thousand steps with clang 23 and 3.0 million with GCC 16, all three together. The compilers stop at 1 million
 (clang) and 33 million (GCC) if nobody tells them otherwise. A map with 5,000 keys in any order takes GCC 13 less than
 30 seconds.
 
@@ -531,30 +536,44 @@ time: its vectors and strings had reserved their memory, and its other container
 
 | | GCC 16 | `std` | clang 23 | `std` |
 |---|---|---|---|---|
-| vector, push_back | 0.3 | 0.7 | 0.1 | 0.5 |
-| vector, insert and erase in the middle | 13.9 | 14.0 | 13.7 | 13.5 |
-| deque, first in, first out | 1.1 | 1.4 | 0.8 | 1.1 |
-| list, push_back | 1.4 | 3.9 | 1.7 | 3.6 |
-| string, push_back | 0.5 | 0.9 | 0.5 | 0.9 |
-| map, fill | 7.7 | 13.4 | 7.5 | 17.8 |
-| map, find | 4.2 | 3.1 | 3.9 | 6.1 |
-| map, copy | 0.1 | 3.6 | 0.1 | 3.3 |
-| map of texts, find | 26.0 | 27.8 | 25.1 | 41.7 |
-| unordered_map, find | 1.3 | 1.9 | 1.2 | 1.6 |
-| unordered_map, erase and insert again | 5.8 | 12.4 | 12.0 | 15.1 |
-| priority_queue, push all, pop all | 7.5 | 12.0 | 8.1 | 6.4 |
-| cfunction, call | 1.7 | 1.6 | 1.6 | 1.7 |
-| cfunction, make a large one | 3.1 | 13.0 | 3.2 | 12.4 |
+| vector, push_back | 0.3 | 0.7 | 0.1 | 0.6 |
+| vector, insert and erase in the middle | 13.8 | 14.0 | 13.6 | 13.5 |
+| deque, first in, first out | 1.1 | 1.4 | 1.1 | 0.8 |
+| list, push_back | 1.4 | 3.9 | 1.4 | 3.8 |
+| string, push_back | 0.5 | 0.9 | 0.6 | 0.9 |
+| map, fill | 17.4 | 12.7 | 18.8 | 18.0 |
+| map, find | 6.2 | 3.1 | 6.0 | 6.1 |
+| map, copy | 0.1 | 3.6 | 0.1 | 3.6 |
+| map of texts, find | 35.3 | 28.3 | 30.0 | 41.7 |
+| unordered_map, find | 1.2 | 1.9 | 1.2 | 1.6 |
+| unordered_map, erase and insert again | 5.8 | 11.9 | 11.8 | 15.4 |
+| priority_queue, push all, pop all | 7.0 | 11.9 | 8.6 | 6.1 |
+| cfunction, call | 1.7 | 1.4 | 1.6 | 1.7 |
+| cfunction, make a large one | 3.1 | 13.2 | 3.2 | 13.0 |
+
+The program behind this table asks for the same keys in the same order again and again, and the processor learns that
+order. Real programs rarely do. With other random keys each time, one search in a set of numbers takes, in nanoseconds:
+
+| numbers in the set | 8 | 64 | 1,000 | 10,000 |
+|---|---|---|---|---|
+| `ctc::set`, GCC 16 | 3.3 | 6.0 | 9.5 | 15.6 |
+| `std::set`, GCC 16 | 10.0 | 20.8 | 39.2 | 71.7 |
+| `ctc::set`, clang 23 | 3.2 | 7.2 | 11.4 | 18.8 |
+| `std::set`, clang 23 | 8.6 | 13.9 | 26.0 | 45.0 |
+
+To fill a set with such keys takes 21 ns for each of 64 numbers with GCC 16, where `std` takes 50, and 39 ns for each of
+1,000, where `std` takes 64.
 
 These are slower than in `std`, and will stay so:
 
 - **Walking through a `list`, a `forward_list` or an unordered container** takes 1.0 ns for each element instead of
   0.8, because a number has to be turned into an address.
-- **Putting something into a large `set` or `map` and taking it out again:** 178.3 ns instead of 110.5 at 1,000
+- **Putting something into a large `set` or `map` and taking it out again:** 136.4 ns instead of 108.1 at 1,000
   elements, because all that is behind it moves. Do you do that a lot? Take an unordered one.
-- **Finding a number in a small `map` or `set` with GCC:** 4.2 ns instead of 3.1. With clang it is 3.9 instead of 6.1.
-- **`[]`** checks its index, also at run time. At random places that is 0.5 ns instead of 0.3.
-- **Sorting a `forward_list`** takes 24.9 ns for each element instead of 7.7. Sorting a `list` is as fast as in `std`.
+- **Finding a number in a small `map` or `set`, if the order repeats:** 6.2 ns instead of 3.1 with GCC, 6.0 instead of 6.1
+  with clang. A search without branches has nothing that the processor could learn.
+- **`[]`** checks its index, also at run time. At random places that is 0.5 ns instead of 0.4.
+- **Sorting a `forward_list`** takes 24.3 ns for each element instead of 7.8. Sorting a `list` is as fast as in `std`.
 
 ## Install
 
