@@ -3488,10 +3488,15 @@ constexpr size_t merge_chains(Number (&next)[M], size_t a, size_t b,
                               const Less &less) {
   size_t last = 0;
   while (a != 0 && b != 0) {
-    size_t &smaller = less(b, a) ? b : a;
-    next[last] = static_cast<Number>(smaller);
-    last = smaller;
-    smaller = next[smaller];
+    if (less(b, a)) {
+      next[last] = static_cast<Number>(b);
+      last = b;
+      b = next[b];
+    } else {
+      next[last] = static_cast<Number>(a);
+      last = a;
+      a = next[a];
+    }
   }
   next[last] = static_cast<Number>(a + b); // one of them is 0
   return next[0];
