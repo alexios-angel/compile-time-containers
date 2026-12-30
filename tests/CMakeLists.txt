@@ -46,3 +46,29 @@ endif()
 if(CTC_MODULE)
   add_program(module module/import.cpp)
 endif()
+
+# One program with files of both standards.
+if(CMAKE_CXX_STANDARD EQUAL 20 AND NOT MSVC)
+  foreach(standard 17 20)
+    add_library(part-in-cpp${standard} OBJECT two-standards/part.cpp)
+    target_include_directories(part-in-cpp${standard} PRIVATE ${PROJECT_SOURCE_DIR}/include)
+    target_compile_definitions(part-in-cpp${standard} PRIVATE STANDARD=${standard})
+    set_target_properties(part-in-cpp${standard} PROPERTIES CXX_STANDARD ${standard})
+  endforeach()
+  add_program(two-standards two-standards/main.cpp $<TARGET_OBJECTS:part-in-cpp17> $<TARGET_OBJECTS:part-in-cpp20>)
+endif()
+
+# Programs that must not compile. The first line of each is a part of what the
+# compiler has to say.
+file(GLOB sources CONFIGURE_DEPENDS refused/*.cpp)
+foreach(source IN LISTS sources)
+  get_filename_component(name ${source} NAME_WE)
+  file(STRINGS ${source} says LIMIT_COUNT 1)
+  string(REPLACE "// " "" says "${says}")
+  add_library(refused-${name} OBJECT EXCLUDE_FROM_ALL ${source})
+  target_link_libraries(refused-${name} PRIVATE ctc)
+  target_compile_options(refused-${name} PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/diagnostics:caret>)
+  add_test(NAME refused-${name}
+           COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target refused-${name})
+  set_tests_properties(refused-${name} PROPERTIES PASS_REGULAR_EXPRESSION "${says}" RESOURCE_LOCK build)
+endforeach()
