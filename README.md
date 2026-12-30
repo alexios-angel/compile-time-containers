@@ -333,7 +333,9 @@ constexpr int twenty = [] {
 std::cout << twenty << "\n"; // 20
 ```
 
-At run time it needs no memory as long as the function is no larger than three pointers.
+At run time it needs no memory as long as the function is no larger than three pointers. While compiling it does, and
+has to give it back before the compiler is done. So a `cfunction` can help to make a `constexpr` variable, but it can't
+be one.
 
 ### Cross out numbers
 
@@ -439,7 +441,7 @@ time, the same mistake ends the program at once, instead of overwriting somethin
 | | Look up | Add or take away | Iterators and references stay valid |
 |---|---|---|---|
 | `vector`, `string` | constant, by index | constant at the end, linear elsewhere | in front of the change |
-| `deque` | constant, by index | constant at both ends, linear elsewhere | when only the ends change |
+| `deque` | constant, by index | constant at both ends, linear elsewhere | references: when only the ends change; iterators: until something is put in |
 | `list`, `forward_list` | linear | constant | until their element is taken away |
 | `set`, `map`, `multiset`, `multimap` | logarithmic | linear: what is behind moves | in front of the change |
 | `unordered_...` | constant on average | constant on average | until their element is taken away |
@@ -477,7 +479,9 @@ And this is there, but not quite the same:
   `basic_string<char, N>`. `basic_string NAME("text")` has no such limit.
 - **`>>` and `getline` stop when a string is full**, and what is left stays in the stream.
 - **`string + text` has room for both**, so its type is a longer string.
-- **An erased element of an unordered container makes the others move while compiling**, so don't keep iterators then.
+- **While compiling, some elements move that otherwise stay where they are:** those behind an element that an unordered
+  container gives away, and those of a `deque` when `push_front` puts one in front of them. Don't keep iterators or
+  references to them then.
 - **Pointers have no hash**, because the compiler doesn't know where things will be. An unordered container with
   pointers as keys looks at one after the other.
 - **A pointer to a member isn't a function** for `cfunction`. Use a lambda.
@@ -488,6 +492,7 @@ And this is there, but not quite the same:
   `unchecked_push_back` looks whether there is room, too.
 - **`span` takes pointers and ranges with `data()`**, but no other iterators. It is never `explicit`, and an array of
   `std` gives one whose type doesn't know the size.
+- **`to_array` needs elements that have a default value.**
 - **`forward_list` knows its `size()`.**
 
 ### C++17 and C++20
@@ -572,8 +577,8 @@ These are slower than in `std`, and will stay so:
   0.8, because a number has to be turned into an address.
 - **Putting something into a large `set` or `map` and taking it out again:** 136.4 ns instead of 108.1 at 1,000
   elements, because all that is behind it moves. Do you do that a lot? Take an unordered one.
-- **Finding a number in a small `map` or `set`, if the order repeats:** 6.2 ns instead of 3.1 with GCC, 6.0 instead of 6.1
-  with clang. A search without branches has nothing that the processor could learn.
+- **Finding a number in a small `map` or `set`, if the order repeats:** 6.2 ns instead of 3.1 with GCC, and the same as
+  in `std` with clang. A search without branches has nothing that the processor could learn.
 - **`[]`** checks its index, also at run time. At random places that is 0.5 ns instead of 0.4.
 - **Sorting a `forward_list`** takes 24.3 ns for each element instead of 7.8. Sorting a `list` is as fast as in `std`.
 
