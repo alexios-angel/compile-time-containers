@@ -365,6 +365,9 @@ constexpr void slide_up(T (&all)[M], size_t to, size_t from, size_t many) {
 template <class T, size_t M>
 constexpr void slide(T (&all)[M], size_t to, size_t from, size_t many) {
   if constexpr (__is_trivially_copyable(T)) {
+    if (many == 0) {
+      return; // often at the end, and a call for nothing takes time as well
+    }
     if (CTC_CAN_MOVE_MEMORY()) {
       CTC_MOVE_MEMORY(static_cast<void *>(all + to), all + from,
                       many * sizeof(T));
