@@ -12,6 +12,7 @@ CHECK(S(V{3, 1, 3}) == S{1, 3} && M(V{3, 1, 3}).size() == 3);
 CHECK(S(ctc::sorted_unique, V{1, 3}) == S{1, 3} &&
       S(ctc::sorted_unique, {1, 3}) == S{1, 3} &&
       M(ctc::sorted_equivalent, V{1, 1, 3}).count(1) == 2);
+CHECK(takes_a_list<S>({3, 1}) && takes_a_list<M>({3, 3}));
 constexpr S two{1, 3};
 CHECK(two.begin()[1] == 3 && two.end() - two.begin() == 2);
 

@@ -28,6 +28,7 @@ template <class Compare> struct flat_multiset_kind;
 template <class Base, class T, class Compare, bool Several> struct flat : Base {
   using in_order = choose<Several, sorted_equivalent_t, sorted_unique_t>;
   using Base::Base;
+  using Base::operator=;
   flat() = default;
   template <class It, class = only_iterators<It>>
   constexpr flat(in_order /*says so*/, It from, It upto,
@@ -54,6 +55,7 @@ struct flat_keys : flat<Base, typename Row::value_type, Compare, Several> {
   using base = flat<Base, typename Row::value_type, Compare, Several>;
   using container_type = Row;
   using base::base;
+  using base::operator=;
   using typename base::in_order;
   flat_keys() = default;
   constexpr explicit flat_keys(Row elements, const Compare &compare = Compare())

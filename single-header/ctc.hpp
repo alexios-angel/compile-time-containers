@@ -3937,6 +3937,7 @@ struct keyed : Base {
 /// What a container has whose keys belong to exactly one value each.
 template <class Base, class Key, class T> struct mapping : Base {
   using mapped_type = decltype(T::second);
+  using Base::operator=;
   using typename Base::const_iterator;
   using typename Base::iterator;
   template <class K> using only_keys = typename Base::template only_keys<K>;
@@ -4263,6 +4264,7 @@ template <class Compare> struct flat_multiset_kind;
 template <class Base, class T, class Compare, bool Several> struct flat : Base {
   using in_order = choose<Several, sorted_equivalent_t, sorted_unique_t>;
   using Base::Base;
+  using Base::operator=;
   flat() = default;
   template <class It, class = only_iterators<It>>
   constexpr flat(in_order /*says so*/, It from, It upto,
@@ -4289,6 +4291,7 @@ struct flat_keys : flat<Base, typename Row::value_type, Compare, Several> {
   using base = flat<Base, typename Row::value_type, Compare, Several>;
   using container_type = Row;
   using base::base;
+  using base::operator=;
   using typename base::in_order;
   flat_keys() = default;
   constexpr explicit flat_keys(Row elements, const Compare &compare = Compare())
@@ -4544,6 +4547,7 @@ struct flat_pairs : flat<sorted<Kind, Self, Key, pair<Key, Value>,
   using reference = pair<const Key &, Value &>;
   using const_reference = pair<const Key &, const Value &>;
   using base::base;
+  using base::operator=;
   using typename base::in_order;
   /// What extract() gives.
   struct containers {

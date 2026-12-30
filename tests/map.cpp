@@ -64,6 +64,9 @@ CHECK(values_of({{2, 20}, {1, 10}, {2, 21}, {1, 11}, {2, 22}}, 2) == 202122 &&
 CHECK(after(Several{{1, 10}, {1, 11}, {2, 20}},
             [](Several &m) { m.erase(1); }) == Several{{2, 20}});
 
+CHECK(takes_a_list<M>({{2, 20}, {1, 10}}) &&
+      takes_a_list<Several>({{2, 20}, {2, 21}}));
+
 constexpr ctc::map<std::string_view, int, 3> colors{
     {"red", 1}, {"green", 2}, {"blue", 3}};
 CHECK(colors.at("green") == 2 && colors.begin()->first == "blue" &&

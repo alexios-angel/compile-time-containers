@@ -36,6 +36,11 @@ template <class Map> constexpr bool finds_and_changes() {
 }
 CHECK(finds_and_changes<int_map<5>>() && finds_and_changes<int_map<50>>());
 
+CHECK(takes_a_list<int_map<5>>({{2, 20}, {1, 10}}) &&
+      takes_a_list<int_multimap<5>>({{2, 20}, {2, 21}}) &&
+      takes_a_list<int_set<5>>({2, 1}) &&
+      takes_a_list<int_multiset<5>>({2, 2}));
+
 template <class Map> constexpr bool is_equal_in_any_order() {
   Map a = numbers<Map>(), b{{3, 30}, {1, 10}, {2, 20}};
   const bool same = a == b && !(a != b);

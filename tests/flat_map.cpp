@@ -24,6 +24,8 @@ CHECK(M(Keys{3, 1, 3}, Values{'c', 'a', 'd'}) == M{{1, 'a'}, {3, 'c'}} &&
       M(ctc::sorted_unique, Keys{1, 3}, Values{'a', 'c'}).at(3) == 'c' &&
       M(ctc::sorted_unique, {{1, 'a'}, {3, 'c'}}).size() == 2 &&
       Several(ctc::sorted_equivalent, {{1, 'a'}, {1, 'c'}}).count(1) == 2);
+CHECK(takes_a_list<M>({{2, 'b'}, {1, 'a'}}) &&
+      takes_a_list<Several>({{2, 'b'}, {2, 'c'}}));
 CHECK(Several{{2, 'x'}, {1, 'a'}, {2, 'y'}}.values() == Values{'a', 'x', 'y'});
 
 constexpr bool changes() {
