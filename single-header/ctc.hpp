@@ -2541,9 +2541,7 @@ struct basic_string : detail::string_base<basic_string<CharT, N>, CharT, N> {
   }
 
   /// A string_view doesn't take the string by itself, so the string gives one.
-  constexpr operator basic_string_view<CharT>() const noexcept {
-    return this->view();
-  }
+  constexpr operator view_type() const noexcept { return this->view(); }
   /// The text with a zero behind it, for functions of C.
   constexpr const CharT *c_str() const noexcept { return this->data(); }
   /// A copy with another capacity.
