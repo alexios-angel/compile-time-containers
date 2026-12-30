@@ -1,58 +1,31 @@
-#ifndef CTC__STACK__HPP
-#define CTC__STACK__HPP
+#ifndef CTC_STACK_HPP
+#define CTC_STACK_HPP
 
-#include "utility.hpp"
+#include "adaptor.hpp"
 #include "vector.hpp"
-
-// std::stack over a ctc container. The underlying container is a
-// public member (std keeps it protected; public keeps the adaptor a
-// structural type), named c like std's.
 
 namespace ctc {
 
-CTC_EXPORT template <typename T, size_t N, typename Container = vector<T, N>> struct stack {
-	using container_type = Container;
-	using value_type = T;
-	using size_type = size_t;
-	using reference = T &;
-	using const_reference = const T &;
+namespace detail {
+struct stack_kind;
+}
 
-	Container c{};
+/// std::stack with room for N elements inside itself.
+CTC_EXPORT template <class T, size_t N, class Container = vector<T, N>>
+struct stack : detail::adaptor<detail::stack_kind, stack<T, N, Container>, T,
+                               Container> {
+  using detail::adaptor<detail::stack_kind, stack<T, N, Container>, T,
+                        Container>::adaptor;
+  stack() = default;
 
-	constexpr size_type size() const noexcept {
-		return c.size();
-	}
-	static constexpr size_type capacity() noexcept {
-		return Container::capacity();
-	}
-	constexpr bool empty() const noexcept {
-		return c.empty();
-	}
-	constexpr bool full() const noexcept {
-		return c.full();
-	}
-
-	constexpr void push(const T & value) {
-		c.push_back(value);
-	}
-	template <typename... Args> constexpr reference emplace(Args &&... args) {
-		return c.emplace_back(static_cast<Args &&>(args)...);
-	}
-	constexpr void pop() {
-		if (c.empty()) {
-			detail::precondition_violated("ctc::stack: pop on an empty stack");
-		}
-		c.pop_back();
-	}
-	constexpr reference top() {
-		return c.back();
-	}
-	constexpr const_reference top() const {
-		return c.back();
-	}
-
-	friend constexpr bool operator==(const stack &, const stack &) = default;
+  constexpr T &top() { return this->c.back(); }
+  constexpr const T &top() const { return this->c.back(); }
+  constexpr void pop() { this->c.pop_back(); }
 };
+
+template <class Container>
+stack(Container)
+    -> stack<typename Container::value_type, Container::capacity(), Container>;
 
 } // namespace ctc
 
