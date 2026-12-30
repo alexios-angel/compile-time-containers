@@ -222,7 +222,8 @@ int main() { std::cout << text << " has " << text.size() << " letters\n"; }
 version 4.2 has 11 letters
 ```
 
-A `ctc::string` turns into a `std::string_view` by itself, so every function that takes one of those takes it, too.
+A `ctc::string` turns into a `ctc::string_view` or a `std::string_view` by itself, so every function that takes one of
+those takes it, too.
 
 ### Ask whether there is room
 
