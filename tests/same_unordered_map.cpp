@@ -15,6 +15,11 @@ template <class T> using large_map = ctc::unordered_map<T, T, 40>;
 template <class T>
 using std_large_map = std::unordered_map<T, T, same::hash_of>;
 
+#if defined(__clang__) && __clang_major__ < 18 && __cplusplus > 202002L
+// Clang 17 can't compile the std::unordered_map of GCC 14 as C++23, so there is
+// nothing to compare with.
+int main() {}
+#else
 int main() {
   return same::holds_for_all<same::associative_driver<same::unordered_map_kind>,
                              map, std_map>("map") &&
@@ -27,3 +32,4 @@ int main() {
              ? 0
              : 1;
 }
+#endif
