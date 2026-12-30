@@ -22,6 +22,17 @@ struct statement {
   }
 };
 
+/// What stands in front of a statement when it runs. The compiler works out a
+/// chain of && by itself where it can, and only its last part would ever run.
+/// It doesn't do that with an operator that isn't its own.
+struct chain {
+  bool holds = true;
+  template <class T> chain operator&&(const T &next) const {
+    return {holds && static_cast<bool>(next)};
+  }
+  explicit operator bool() const { return holds; }
+};
+
 /// Runs what a test states, and gives what its main() has to return.
 inline int all() {
   int failed = 0;
@@ -45,7 +56,7 @@ inline int all() {
 #define CHECK_RUNNING(...)                                                     \
   static const check::statement CHECK_NAME(__LINE__)(                          \
       __FILE__, __LINE__, #__VA_ARGS__,                                        \
-      [] { return static_cast<bool>(__VA_ARGS__); })
+      [] { return static_cast<bool>(check::chain() && __VA_ARGS__); })
 
 /// While compiling and when the test runs.
 #define CHECK(...)                                                             \
