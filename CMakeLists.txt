@@ -44,7 +44,7 @@ install(FILES ${PROJECT_BINARY_DIR}/ctc-config.cmake ${PROJECT_BINARY_DIR}/ctc-c
         DESTINATION ${CTC_CMAKE_DIR})
 install(EXPORT ctc-targets NAMESPACE ctc:: DESTINATION ${CTC_CMAKE_DIR})
 configure_file(cmake/ctc.pc.in ctc.pc @ONLY)
-install(FILES ${PROJECT_BINARY_DIR}/ctc.pc DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+install(FILES ${PROJECT_BINARY_DIR}/ctc.pc DESTINATION ${CMAKE_INSTALL_DATADIR}/pkgconfig)
 install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DOCDIR})
 
 # cpack -G DEB, RPM, TGZ or ZIP makes a package from a build folder. It has only

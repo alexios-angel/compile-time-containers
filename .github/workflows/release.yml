@@ -47,6 +47,9 @@ jobs:
             cmake -B build -G Ninja -DCMAKE_PREFIX_PATH="$folder"
             cmake --build build
             build/try
+            flags=$(PKG_CONFIG_PATH=$folder/share/pkgconfig pkg-config --cflags ctc)
+            g++ -std=c++17 $flags try.cpp -o found
+            ./found
           done
           g++ -std=c++17 -I ../dist try.cpp -o single
           ./single
