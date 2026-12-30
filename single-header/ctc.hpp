@@ -127,8 +127,7 @@ extern "C" __declspec(noreturn) void __fastfail(unsigned int);
 /// Ends the program or the compilation if the caller broke a promise. A
 /// function would take five times as many steps while compiling.
 #define CTC_REQUIRE(holds, otherwise)                                          \
-  ((holds) ? static_cast<void>(0)                                              \
-           : ::ctc::detail::precondition_violated(otherwise))
+  ((holds) ? static_cast<void>(0) : ::ctc::detail::demand(false, otherwise))
 
 namespace ctc {
 
@@ -170,6 +169,14 @@ struct here {
 [[noreturn]] CTC_COLD inline void
 precondition_violated(const char * /*reason*/) noexcept {
   CTC_ABORT();
+}
+/// Compilers show what a constexpr function was called with, but not what
+/// another one was. So the reason is in the error, wherever the lines of the
+/// code around it end.
+constexpr void demand(bool holds, const char *otherwise) {
+  if (!holds) {
+    precondition_violated(otherwise);
+  }
 }
 
 template <bool, class T = void> struct only_if {};
