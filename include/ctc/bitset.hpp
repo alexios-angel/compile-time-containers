@@ -259,10 +259,10 @@ auto operator<<(Stream &out, const bitset<N> &bits)
     -> decltype(out << bits.template to_string<typename Stream::char_type>()) {
   return out << bits.template to_string<typename Stream::char_type>();
 }
-/// Reads up to N zeros and ones.
+/// Reads up to N zeros and ones, and doesn't look at what follows them.
 CTC_EXPORT template <class Stream, size_t N>
 auto operator>>(Stream &in, bitset<N> &bits)
-    -> decltype((in.rdbuf()->snextc(), in)) {
+    -> decltype((in.rdbuf()->sbumpc(), in)) {
   using letter = typename Stream::char_type;
   using traits = typename Stream::traits_type;
   const typename detail::texts::reader<Stream>::sentry ready(in);
@@ -270,20 +270,26 @@ auto operator>>(Stream &in, bitset<N> &bits)
     return in;
   }
   basic_string<letter, N> text;
-  auto next = in.rdbuf()->sgetc();
-  while (!text.full() && (traits::to_char_type(next) == letter('0') ||
-                          traits::to_char_type(next) == letter('1'))) {
-    text.push_back(traits::to_char_type(next));
-    next = in.rdbuf()->snextc();
-  }
-  if (traits::eq_int_type(next, traits::eof())) {
-    in.setstate(Stream::eofbit);
+  typename Stream::iostate state = Stream::goodbit;
+  while (!text.full()) {
+    const auto next = in.rdbuf()->sgetc();
+    const letter unit = traits::to_char_type(next);
+    if (traits::eq_int_type(next, traits::eof())) {
+      state = Stream::eofbit;
+      break;
+    }
+    if (unit != letter('0') && unit != letter('1')) {
+      break;
+    }
+    text.push_back(unit);
+    in.rdbuf()->sbumpc();
   }
   if (text.empty() && N > 0) {
-    in.setstate(Stream::failbit);
+    state |= Stream::failbit;
   } else {
     bits = bitset<N>(text);
   }
+  in.setstate(state);
   return in;
 }
 
