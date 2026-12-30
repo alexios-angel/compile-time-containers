@@ -4,6 +4,7 @@
 #include "ctc/array.hpp"
 #include "ctc/cfunction.hpp"
 #include "ctc/deque.hpp"
+#include "ctc/flat_map.hpp"
 #include "ctc/flat_set.hpp"
 #include "ctc/forward_list.hpp"
 #include "ctc/hash.hpp"

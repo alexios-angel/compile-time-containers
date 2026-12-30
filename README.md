@@ -129,6 +129,7 @@ See [Install](#install).
 | to look something up by its name or number | `ctc::map<Key, Value, N>` |
 | to know whether something is there | `ctc::set<Key, N>` |
 | the same, for code that is written for the flat containers of C++23 | `ctc::flat_set<Key, N>`, `ctc::flat_multiset<Key, N>` |
+| a map whose keys and values each lie in a row of their own | `ctc::flat_map<Key, Value, N>`, `ctc::flat_multimap<Key, Value, N>` |
 | the same with very many lookups, or in the order in which things came | `ctc::unordered_map<Key, Value, N>`, `ctc::unordered_set<Key, N>` |
 | several values for one key | `ctc::multimap`, `ctc::multiset`, `ctc::unordered_multimap`, `ctc::unordered_multiset` |
 | to add and take away at both ends | `ctc::deque<T, N>` |
@@ -181,6 +182,18 @@ std::cout << odd.contains(5) << odd.contains(6) << "\n"; // 10
 ```
 
 A `ctc::set` is flat as well. This one has the functions of C++23's `std::flat_set`, such as `extract()` and `replace()`.
+
+### Keep keys and values apart
+
+A search in a `flat_map` only touches keys, and you can have all keys or all values as a vector:
+
+```c++
+constexpr ctc::flat_map<int, char, 4> letters{{3, 'c'}, {1, 'a'}, {2, 'b'}};
+for (char letter : letters.values()) {
+  std::cout << letter;
+}
+std::cout << letters.keys().back() << "\n"; // abc3
+```
 
 ### Build a text
 
@@ -414,6 +427,7 @@ And this is there, but not quite the same:
   pointers as keys looks at one after the other.
 - **A pointer to a member isn't a function** for `cfunction`. Use a lambda.
 - **`sorted_unique` and `sorted_equivalent` are looked at, not believed.** If it isn't true, the container sorts.
+- **`flat_map{{1, 'a'}, {1, 'b'}}` keeps the first value**, as in `std`. Only `map` and `unordered_map` keep the last.
 - **`forward_list` knows its `size()`.**
 
 ### C++17 and C++20
