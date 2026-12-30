@@ -7,7 +7,6 @@ examples/config.cpp
 include/ctc.hpp
 include/ctc/array.hpp
 include/ctc/cfunction.hpp
-include/ctc/deque.hpp
 include/ctc/forward_list.hpp
 include/ctc/list.hpp
 include/ctc/map.hpp
@@ -19,4 +18,3 @@ include/ctc/string.hpp
 include/ctc/unordered_map.hpp
 include/ctc/unordered_set.hpp
 include/ctc/utility.hpp
-include/ctc/vector.hpp

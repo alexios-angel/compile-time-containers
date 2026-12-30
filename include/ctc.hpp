@@ -46,15 +46,4 @@
 // error pointing at the violation, at runtime it aborts. The library
 // is exception-free and warning-clean under -Wall -Wextra -Wconversion.
 
-namespace ctc {
-
-// the "oversize, then right-size" two-step: a copy of V whose capacity
-// is exactly V.size() (V must be a constant - pass the container as a
-// template argument, which its structurality allows)
-CTC_EXPORT template <auto V> consteval auto shrunk() noexcept {
-	return V.template with_capacity<V.size()>();
-}
-
-} // namespace ctc
-
 #endif

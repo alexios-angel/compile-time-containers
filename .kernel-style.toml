@@ -1,4 +1,8 @@
 # Settings of kernel-style-hooks, which .pre-commit-config.yaml runs on each commit.
 
 # What a program makes, and the tests of the first version of ctc, are not ours to format.
-exclude = ["single-header/*", "tests/cxx20/*"]
+exclude = [
+  "single-header/*",
+  "tests/cxx20/*",
+  "tests/same.hpp", # a switch with a line for each operation of a container
+]
