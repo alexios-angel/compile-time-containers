@@ -2870,513 +2870,690 @@ deque(T, More...) -> deque<T, 1 + sizeof...(More)>;
 } // namespace ctc
 
 #endif
-#ifndef CTC__FORWARD_LIST__HPP
-#define CTC__FORWARD_LIST__HPP
+#ifndef CTC_FORWARD_LIST_HPP
+#define CTC_FORWARD_LIST_HPP
+
+// Elements that know which one comes next: what list and forward_list are made
+// of. They stay in their places, so that iterators and references to them stay
+// valid.
+#ifndef CTC_LINKED_HPP
+#define CTC_LINKED_HPP
+
+// Chains of numbers: next[i] says which one follows i, and 0 ends a chain.
+// Elements are sorted by such a chain, because a number is moved faster than an
+// element.
+#ifndef CTC_CHAIN_HPP
+#define CTC_CHAIN_HPP
 
 
-#ifndef CTC_IN_A_MODULE
-#include <type_traits>
+namespace ctc::detail {
+
+/// The smallest type that has the numbers from 0 to N.
+template <size_t N>
+using number_upto =
+    choose<(N < 256), unsigned char,
+           choose<(N < 65536), unsigned short,
+                  choose<(N < 0xFFFFFFFF), unsigned int, size_t>>>;
+
+/// Makes one sorted chain of two, and gives its first number. Of two equal ones
+/// that of a comes first. next[0] isn't used by any chain, so that it can be
+/// where this one begins.
+template <class Number, size_t M, class Less>
+constexpr size_t merge_chains(Number (&next)[M], size_t a, size_t b,
+                              const Less &less) {
+  size_t last = 0;
+  while (a != 0 && b != 0) {
+    size_t &smaller = less(b, a) ? b : a;
+    next[last] = static_cast<Number>(smaller);
+    last = smaller;
+    smaller = next[smaller];
+  }
+  next[last] = static_cast<Number>(a + b); // one of them is 0
+  return next[0];
+}
+
+/// Sorts the next numbers of a chain, and gives the first one. What follows
+/// them is in rest afterwards.
+template <class Number, size_t M, class Less>
+constexpr size_t sort_chain(Number (&next)[M], size_t &rest, size_t count,
+                            const Less &less) {
+  if (count < 2) {
+    const size_t only = count == 0 ? 0 : rest;
+    rest = next[only];
+    next[only] = 0;
+    return only;
+  }
+  const size_t a = sort_chain(next, rest, count / 2, less),
+               b = sort_chain(next, rest, count - count / 2, less);
+  return merge_chains(next, a, b, less);
+}
+
+/// Corrects chains after a number that they don't have any more was taken out
+/// of the row of all numbers.
+template <class Number, size_t M>
+constexpr void close_gap(Number (&next)[M], size_t gone) {
+  for (Number &number : next) {
+    if (number > gone) {
+      --number;
+    }
+  }
+}
+
+/// Moves an element to a place in front of it.
+template <class Row>
+constexpr void move_element(Row &row, size_t to, size_t from) {
+  row.element_(to) =
+      static_cast<typename Row::value_type &&>(row.element_(from));
+}
+
+/// Puts the elements of a row in the order of a chain. The number of the first
+/// element is 1.
+template <class Row, class Number, size_t M>
+constexpr void arrange(Row &row, Number (&next)[M], size_t first) {
+  for (size_t at = 1; first != 0; ++at) {
+    while (first < at) {
+      first = next[first];
+    } // it had to make room, and this is where it went
+    const size_t following = next[first];
+    if (first != at) {
+      exchange(row.element_(at - 1), row.element_(first - 1));
+      next[first] = next[at];
+      next[at] = static_cast<Number>(first);
+    }
+    first = following;
+  }
+}
+
+} // namespace ctc::detail
+
 #endif
 
-// A fixed-capacity constexpr singly-linked list (std::forward_list):
-// nodes in a plain array linked by INDICES (pointers into your own
-// members are not structural-friendly and would dangle on copy).
-// Iterators stay valid across other insertions/erasures, which is the
-// point of a list.
-//
-// CAVEAT (the one container family where this is unavoidable): node
-// placement depends on the operation history, so equal contents are
-// NOT guaranteed to be equivalent template arguments - only == is
-// content-based. with_capacity() (and so shrunk<V>()) rebuilds
-// compactly and canonically: shrink before using a list as an NTTP if
-// identity matters.
+namespace ctc::detail {
+
+/// An iterator that goes from link to link. The place 0 is in front of the
+/// first element and behind the last one. Only a forward_list has to tell these
+/// two apart, and so its before_begin() has a place that no element can have.
+template <class List, class T, class Category>
+struct link_iterator : steps<link_iterator<List, T, Category>, Category> {
+  using value_type = typename without_const<T>::type;
+  using difference_type = ptrdiff_t;
+  using reference = T &;
+  using pointer = T *;
+
+  List *list = nullptr;
+  size_t place = 0;
+
+  constexpr link_iterator() = default;
+  constexpr link_iterator(List *of, size_t at) : list(of), place(at) {}
+  template <class Other, class = when<is_same<const Other, List>>>
+  constexpr link_iterator(
+      const link_iterator<Other, value_type, Category> &other)
+      : list(other.list), place(other.place) {}
+
+  constexpr T &operator*() const { return list->item_(place); }
+  constexpr T *operator->() const { return __builtin_addressof(**this); }
+  constexpr link_iterator &operator++() {
+    place = list->next_[!is_same<Category, one_way> || place <= List::capacity()
+                            ? place
+                            : 0];
+    return *this;
+  }
+  template <class C = Category, class = when<is_same<C, two_ways>>>
+  constexpr link_iterator &operator--() {
+    place = list->prev_[place];
+    return *this;
+  }
+  friend constexpr bool operator==(const link_iterator &a,
+                                   const link_iterator &b) {
+    return a.place == b.place;
+  }
+  /// The unordered containers had these two when they were made otherwise. They
+  /// walk.
+  template <class C = Category, class = when<is_same<C, counted_way>>>
+  constexpr T &operator[](size_t steps) const {
+    link_iterator it = *this;
+    for (; steps > 0; --steps) {
+      ++it;
+    }
+    return *it;
+  }
+  template <class C = Category, class = when<is_same<C, counted_way>>>
+  constexpr ptrdiff_t operator-(link_iterator from) const {
+    ptrdiff_t steps = 0;
+    for (; !(from == *this); ++from) {
+      ++steps;
+    }
+    return steps;
+  }
+};
+
+template <class Kind, class Self, class T, size_t N, class Way> struct linked;
+template <class Kind, class Self, class T, size_t N, class Way,
+          class It = link_iterator<linked<Kind, Self, T, N, Way>, T, Way>,
+          class ConstIt =
+              link_iterator<const linked<Kind, Self, T, N, Way>, const T, Way>>
+using linked_base = with_front<
+    choose<is_same<Way, two_ways>, sequence<Kind, Self, T, It, ConstIt>,
+           assignable<container<Kind, Self, T, It, ConstIt>, Self, T>>,
+    T>;
+
+/// N elements and their links. Places that became free are linked as well, and
+/// used again first.
+template <class Kind, class Self, class T, size_t N, class Way>
+struct linked : linked_base<Kind, Self, T, N, Way> {
+  using number = number_upto<N>;
+  using iterator = link_iterator<linked, T, Way>;
+  using const_iterator = link_iterator<const linked, const T, Way>;
+
+  size_t size_ = 0;
+  size_t used_ = 0; // no place behind this one was ever used
+  size_t free_ = 0; // the first one that is free again
+  number next_[N + 1]{};
+  number prev_[N + 1]{};
+  places<T, N> places_ = places<T, N>::make();
+
+  constexpr iterator begin() noexcept { return {this, next_[0]}; }
+  constexpr const_iterator begin() const noexcept { return {this, next_[0]}; }
+  constexpr iterator end() noexcept { return {this, 0}; }
+  constexpr const_iterator end() const noexcept { return {this, 0}; }
+  constexpr size_t size() const noexcept { return size_; }
+  [[nodiscard]] constexpr bool empty() const noexcept { return size_ == 0; }
+  static constexpr size_t capacity() noexcept { return N; }
+
+  constexpr T &front() { return item_(next_[0]); }
+  constexpr const T &front() const { return item_(next_[0]); }
+  template <class... Arguments>
+  constexpr T &emplace_front(Arguments &&...arguments) {
+    return item_(link_(next_[0], static_cast<Arguments &&>(arguments)...));
+  }
+  constexpr void pop_front() { unlink_(next_[0]); }
+  constexpr void clear() noexcept {
+    while (size_ > 0) {
+      unlink_(prev_[0]);
+    }
+    for (; __builtin_is_constant_evaluated() && used_ > 0; --used_) {
+      next_[used_] = 0;
+    }
+    used_ = 0;
+    free_ = 0;
+  }
+  constexpr void resize(size_t count) {
+    while (size_ > count) {
+      unlink_(prev_[0]);
+    }
+    append_(count - size_);
+  }
+  constexpr void resize(size_t count, const T &value) {
+    while (size_ > count) {
+      unlink_(prev_[0]);
+    }
+    append_(count - size_, value);
+  }
+
+  constexpr size_t remove(const T &value) {
+    const size_t before = size_;
+    size_t kept =
+        0; // the value may be in the list itself, and then it goes last
+    for (size_t at = next_[0]; at != 0;) {
+      const size_t next = next_[at];
+      if (__builtin_addressof(item_(at)) == __builtin_addressof(value)) {
+        kept = item_(at) == value ? at : 0;
+      } else if (item_(at) == value) {
+        unlink_(at);
+      }
+      at = next;
+    }
+    if (kept != 0) {
+      unlink_(kept);
+    }
+    return before - size_;
+  }
+  template <class Condition> constexpr size_t remove_if(Condition condition) {
+    const size_t before = size_;
+    erase_those_(condition);
+    return before - size_;
+  }
+  constexpr size_t unique() {
+    return unique([](const T &a, const T &b) { return a == b; });
+  }
+  template <class Same> constexpr size_t unique(Same same) {
+    const size_t before = size_;
+    for (size_t at = next_[0]; at != 0 && next_[at] != 0;) {
+      if (same(item_(at), item_(next_[at]))) {
+        unlink_(next_[at]);
+      } else {
+        at = next_[at];
+      }
+    }
+    return before - size_;
+  }
+  constexpr void merge(linked &other) { merge(other, less()); }
+  constexpr void merge(linked &&other) { merge(other, less()); }
+  template <class Compare>
+  constexpr void merge(linked &&other, Compare compare) {
+    merge(other, compare);
+  }
+  /// Takes the elements of another sorted list, so that this one stays sorted.
+  /// Elements live inside their list, so they move from one to the other here,
+  /// and iterators don't follow them.
+  template <class Compare>
+  constexpr void merge(linked &other, Compare compare) {
+    if (&other == this) {
+      return;
+    }
+    for (size_t at = next_[0]; other.size_ > 0; other.pop_front()) {
+      while (at != 0 && !compare(other.front(), item_(at))) {
+        at = next_[at];
+      }
+      link_(at, static_cast<T &&>(other.front()));
+    }
+  }
+  constexpr void sort() { sort(less()); }
+  template <class Compare> constexpr void sort(Compare compare) {
+    size_t rest = next_[0], at = 0;
+    next_[0] = static_cast<number>(
+        sort_chain(next_, rest, size_, [&](size_t a, size_t b) {
+          return compare(item_(a), item_(b));
+        }));
+    do {
+      prev_[next_[at]] = static_cast<number>(at);
+      at = next_[at];
+    } while (at != 0);
+  }
+  constexpr void reverse() noexcept {
+    size_t at = 0;
+    do {
+      const number next = next_[at];
+      next_[at] = prev_[at];
+      prev_[at] = next;
+      at = next;
+    } while (at != 0);
+  }
+
+  template <class Condition> constexpr void erase_those_(Condition &condition) {
+    for (size_t at = next_[0]; at != 0;) {
+      const size_t next = next_[at];
+      if (condition(item_(at))) {
+        unlink_(at);
+      }
+      at = next;
+    }
+  }
+  constexpr void take_(const linked &other) { take_all_<const T &>(other); }
+  constexpr void take_(linked &&other) {
+    take_all_<T &&>(other);
+    other.clear();
+  }
+  /// Every element gets the place that it had in the other list, because
+  /// buckets know them by their places.
+  template <class Element, class Other> constexpr void take_all_(Other &other) {
+    used_ = other.used_;
+    for (size_t at = other.next_[0]; at != 0; at = other.next_[at]) {
+      put(places_.items, at - 1, static_cast<Element>(other.item_(at)));
+      ++size_;
+      join_(prev_[0], at);
+      join_(at, 0);
+    }
+    free_ = other.free_;
+    for (size_t at = free_; at != 0; at = next_[at]) {
+      next_[at] = other.next_[at];
+    }
+  }
+
+  constexpr T &item_(size_t place) {
+    CTC_REQUIRE(place != 0, "ctc: there is no element here");
+    return places_.items[place - 1];
+  }
+  constexpr const T &item_(size_t place) const {
+    CTC_REQUIRE(place != 0, "ctc: there is no element here");
+    return places_.items[place - 1];
+  }
+  constexpr void join_(size_t first, size_t second) {
+    next_[first] = static_cast<number>(second);
+    prev_[second] = static_cast<number>(first);
+  }
+  /// Makes an element in front of another one.
+  template <class... Arguments>
+  constexpr size_t link_(size_t next, Arguments &&...arguments) {
+    CTC_REQUIRE(size_ < N, "ctc: the container is full");
+    const size_t place = free_ == 0 ? used_ + 1 : free_;
+    put(places_.items, place - 1, static_cast<Arguments &&>(arguments)...);
+    if (free_ == 0) {
+      used_ = place;
+    } else {
+      free_ = next_[place];
+    }
+    ++size_;
+    join_(prev_[next], place);
+    join_(place, next);
+    return place;
+  }
+  constexpr void unlink_(size_t place) {
+    CTC_REQUIRE(place != 0, "ctc: there is no element here");
+    join_(prev_[place], next_[place]);
+    vacate(places_.items, place - 1, place);
+    --size_;
+    prev_[place] = 0;
+    if (place == used_) {
+      next_[place] = 0;
+      --used_;
+    } else {
+      next_[place] = static_cast<number>(free_);
+      free_ = place;
+    }
+  }
+  /// Takes an element away, and the ones in the places behind it move up. No
+  /// place may be free before.
+  constexpr void close_(size_t place) {
+    join_(prev_[place], next_[place]);
+    slide(places_.items, place - 1, place, used_ - place);
+    slide(next_, place, place + 1, used_ - place);
+    slide(prev_, place, place + 1, used_ - place);
+    vacate(places_.items, used_ - 1, used_);
+    next_[used_] = 0;
+    prev_[used_] = 0;
+    close_gap(next_, place);
+    close_gap(prev_, place);
+    --used_;
+    --size_;
+  }
+  template <class... Arguments> constexpr void add_(Arguments &&...arguments) {
+    link_(0, static_cast<Arguments &&>(arguments)...);
+  }
+  template <class... Arguments>
+  constexpr void append_(size_t count, const Arguments &...arguments) {
+    for (; count > 0; --count) {
+      link_(0, arguments...);
+    }
+  }
+  template <class It, class = only_iterators<It>>
+  constexpr void append_(It from, It upto) {
+    insert_(0, from, upto);
+  }
+  /// Puts elements in front of another one, and gives the place of the first of
+  /// them.
+  template <class It> constexpr size_t insert_(size_t next, It from, It upto) {
+    const size_t before = prev_[next];
+    for (; from != upto; ++from) {
+      link_(next, *from);
+    }
+    return next_[before];
+  }
+  template <class Range>
+  constexpr size_t insert_range_(size_t next, Range &&range) {
+    const size_t before = prev_[next];
+    for (auto &&element : range) {
+      link_(next, static_cast<decltype(element) &&>(element));
+    }
+    return next_[before];
+  }
+  constexpr size_t insert_(size_t next, size_t count, const T &value) {
+    const size_t before = prev_[next];
+    for (; count > 0; --count) {
+      link_(next, value);
+    }
+    return next_[before];
+  }
+  /// Takes the elements from one place up to another one out of a list, which
+  /// may be this one, and puts them in front of the element at next.
+  constexpr void splice_(size_t next, linked &other, size_t from, size_t upto) {
+    if (from == upto || (&other == this && (next == from || next == upto))) {
+      return;
+    }
+    if (&other == this) {
+      const size_t last = prev_[upto];
+      join_(prev_[from], upto);
+      join_(prev_[next], from);
+      join_(last, next);
+      return;
+    }
+    while (from != upto) {
+      const size_t following = other.next_[from];
+      link_(next, static_cast<T &&>(other.item_(from)));
+      other.unlink_(from);
+      from = following;
+    }
+  }
+};
+
+} // namespace ctc::detail
+
+#endif
 
 namespace ctc {
 
-CTC_EXPORT template <typename T, size_t N> struct forward_list {
-	static_assert(std::is_default_constructible_v<T>, "ctc::forward_list<T, N> requires a default-constructible T");
+namespace detail {
+struct forward_list_kind;
+template <class Self, class T, size_t N>
+using forward_list_with_front =
+    constructors<owned<linked<forward_list_kind, Self, T, N, one_way>, T>>;
+} // namespace detail
 
-	using value_type = T;
-	using size_type = size_t;
+/// std::forward_list with room for N elements inside itself. It knows its size.
+///
+/// Two lists with the same elements are the same template argument if the same
+/// operations made them. ctc::shrunk() makes one that only depends on the
+/// elements.
+CTC_EXPORT template <class T, size_t N>
+struct forward_list
+    : detail::forward_list_with_front<forward_list<T, N>, T, N> {
+  using base = detail::forward_list_with_front<forward_list<T, N>, T, N>;
+  using base::base;
+  using typename base::const_iterator;
+  using typename base::iterator;
+  using base::operator=;
 
-	static constexpr size_type nil = static_cast<size_type>(-1);
+  forward_list() = default;
+  /// From a list with another capacity.
+  template <size_t M, class = detail::when<(M != N)>>
+  constexpr explicit forward_list(const forward_list<T, M> &other)
+      : forward_list(other.begin(), other.end()) {}
+  /// A copy with another capacity.
+  template <size_t M> constexpr forward_list<T, M> with_capacity() const {
+    return {this->begin(), this->end()};
+  }
 
-	struct node {
-		T value{};
-		size_type next{nil};
-	};
+  /// The place in front of the first element, behind which something can be
+  /// put.
+  constexpr iterator before_begin() noexcept { return {this, N + 1}; }
+  constexpr const_iterator before_begin() const noexcept {
+    return {this, N + 1};
+  }
+  constexpr const_iterator cbefore_begin() const noexcept {
+    return before_begin();
+  }
 
-	// vacated nodes are reset to T{} and threaded on the free list
-	node content[N ? N : 1]{};
-	size_type head{nil};
-	size_type free_head{0};
-	size_type real_size{0};
+  template <class... Arguments>
+  constexpr iterator emplace_after(const_iterator where,
+                                   Arguments &&...arguments) {
+    return {this, this->link_(behind(where),
+                              static_cast<Arguments &&>(arguments)...)};
+  }
+  constexpr iterator insert_after(const_iterator where, const T &value) {
+    return emplace_after(where, value);
+  }
+  constexpr iterator insert_after(const_iterator where, T &&value) {
+    return emplace_after(where, static_cast<T &&>(value));
+  }
+  constexpr iterator insert_after(const_iterator where, size_t count,
+                                  const T &value) {
+    const size_t next = behind(where);
+    this->insert_(next, count, value);
+    return count == 0 ? iterator(this, where.place)
+                      : iterator(this, this->prev_[next]);
+  }
+  template <class It, class = detail::only_iterators<It>>
+  constexpr iterator insert_after(const_iterator where, It from, It upto) {
+    const size_t next = behind(where), before = this->size_;
+    this->insert_(next, from, upto);
+    return before == this->size_ ? iterator(this, where.place)
+                                 : iterator(this, this->prev_[next]);
+  }
+  constexpr iterator insert_after(const_iterator where,
+                                  std::initializer_list<T> list) {
+    return insert_after(where, list.begin(), list.end());
+  }
+  template <class Range>
+  constexpr iterator insert_range_after(const_iterator where, Range &&range) {
+    const size_t next = behind(where), before = this->size_;
+    this->insert_range_(next, static_cast<Range &&>(range));
+    return before == this->size_ ? iterator(this, where.place)
+                                 : iterator(this, this->prev_[next]);
+  }
+  template <class Range> constexpr void prepend_range(Range &&range) {
+    this->insert_range_(this->next_[0], static_cast<Range &&>(range));
+  }
+  constexpr iterator erase_after(const_iterator where) {
+    this->unlink_(behind(where));
+    return {this, behind(where)};
+  }
+  constexpr iterator erase_after(const_iterator where, const_iterator upto) {
+    while (behind(where) != upto.place) {
+      this->unlink_(behind(where));
+    }
+    return {this, upto.place};
+  }
 
-	constexpr forward_list() noexcept {
-		for (size_type i{0}; i < N; ++i) {
-			content[i].next = i + 1 < N ? i + 1 : nil;
-		}
-		if (N == 0) {
-			free_head = nil;
-		}
-	}
-
-	struct const_iterator {
-		const forward_list * list{nullptr};
-		size_type index{nil};
-
-		constexpr const T & operator*() const noexcept {
-			return list->content[index].value;
-		}
-		constexpr const T * operator->() const noexcept {
-			return &list->content[index].value;
-		}
-		constexpr const_iterator & operator++() noexcept {
-			index = list->content[index].next;
-			return *this;
-		}
-		constexpr const_iterator operator++(int) noexcept {
-			const_iterator before = *this;
-			++*this;
-			return before;
-		}
-		friend constexpr bool operator==(const const_iterator &, const const_iterator &) noexcept = default;
-	};
-	struct iterator {
-		forward_list * list{nullptr};
-		size_type index{nil};
-
-		constexpr T & operator*() const noexcept {
-			return list->content[index].value;
-		}
-		constexpr T * operator->() const noexcept {
-			return &list->content[index].value;
-		}
-		constexpr iterator & operator++() noexcept {
-			index = list->content[index].next;
-			return *this;
-		}
-		constexpr iterator operator++(int) noexcept {
-			iterator before = *this;
-			++*this;
-			return before;
-		}
-		constexpr operator const_iterator() const noexcept {
-			return {list, index};
-		}
-		friend constexpr bool operator==(const iterator &, const iterator &) noexcept = default;
-	};
-
-	// observers
-	constexpr size_type size() const noexcept {
-		return real_size;
-	}
-	static constexpr size_type capacity() noexcept {
-		return N;
-	}
-	static constexpr size_type max_size() noexcept {
-		return N;
-	}
-	constexpr bool empty() const noexcept {
-		return real_size == 0;
-	}
-	constexpr bool full() const noexcept {
-		return real_size == N;
-	}
-
-	constexpr iterator begin() noexcept {
-		return {this, head};
-	}
-	constexpr const_iterator begin() const noexcept {
-		return {this, head};
-	}
-	constexpr iterator end() noexcept {
-		return {this, nil};
-	}
-	constexpr const_iterator end() const noexcept {
-		return {this, nil};
-	}
-
-	constexpr T & front() noexcept {
-		if (real_size == 0) {
-			detail::precondition_violated("ctc::forward_list: front() on an empty list");
-		}
-		return content[head].value;
-	}
-	constexpr const T & front() const noexcept {
-		if (real_size == 0) {
-			detail::precondition_violated("ctc::forward_list: front() on an empty list");
-		}
-		return content[head].value;
-	}
-
-	// mutation
-	constexpr void push_front(const T & value) {
-		const size_type index = allocate("ctc::forward_list: push_front on a full list");
-		content[index].value = value;
-		content[index].next = head;
-		head = index;
-	}
-	constexpr void pop_front() {
-		if (real_size == 0) {
-			detail::precondition_violated("ctc::forward_list: pop_front on an empty list");
-		}
-		const size_type index = head;
-		head = content[index].next;
-		release(index);
-	}
-	// inserts after `position` (std::forward_list semantics); returns
-	// an iterator to the new element
-	constexpr iterator insert_after(const_iterator position, const T & value) {
-		const size_type index = allocate("ctc::forward_list: insert_after on a full list");
-		content[index].value = value;
-		content[index].next = content[position.index].next;
-		content[position.index].next = index;
-		return {this, index};
-	}
-	// erases the element after `position`; returns an iterator to the
-	// one after the erased element
-	constexpr iterator erase_after(const_iterator position) {
-		const size_type victim = content[position.index].next;
-		if (victim == nil) {
-			detail::precondition_violated("ctc::forward_list: erase_after with nothing after");
-		}
-		content[position.index].next = content[victim].next;
-		const size_type following = content[victim].next;
-		release(victim);
-		return {this, following};
-	}
-	constexpr void clear() {
-		while (real_size != 0) {
-			pop_front();
-		}
-	}
-
-	// a compact, canonically-laid-out copy (this is also how a list
-	// becomes NTTP-identity-safe)
-	template <size_t M> constexpr forward_list<T, M> with_capacity() const {
-		if (real_size > M) {
-			detail::precondition_violated("ctc::forward_list: content does not fit the new capacity");
-		}
-		forward_list<T, M> result;
-		size_type out{0};
-		for (size_type i{head}; i != nil; i = content[i].next, ++out) {
-			result.content[out].value = content[i].value;
-			result.content[out].next = content[i].next != nil ? out + 1 : forward_list<T, M>::nil;
-		}
-		result.head = real_size != 0 ? 0 : forward_list<T, M>::nil;
-		result.free_head = real_size < M ? real_size : forward_list<T, M>::nil;
-		result.real_size = real_size;
-		return result;
-	}
+  /// Moves elements from another list behind a place in this one. Elements live
+  /// inside their list, so iterators only follow them when both lists are the
+  /// same one.
+  constexpr void splice_after(const_iterator where, forward_list &other) {
+    splice_after(where, other, other.before_begin(), other.end());
+  }
+  constexpr void splice_after(const_iterator where, forward_list &&other) {
+    splice_after(where, other);
+  }
+  constexpr void splice_after(const_iterator where, forward_list &other,
+                              const_iterator before) {
+    const_iterator next = before;
+    ++next;
+    splice_after(where, other, before, ++next);
+  }
+  constexpr void splice_after(const_iterator where, forward_list &&other,
+                              const_iterator before) {
+    splice_after(where, other, before);
+  }
+  constexpr void splice_after(const_iterator where, forward_list &other,
+                              const_iterator before, const_iterator upto) {
+    this->splice_(behind(where), other, other.behind(before), upto.place);
+  }
+  constexpr void splice_after(const_iterator where, forward_list &&other,
+                              const_iterator before, const_iterator upto) {
+    splice_after(where, other, before, upto);
+  }
 
 private:
-	constexpr size_type allocate(const char * full_message) {
-		if (free_head == nil) {
-			detail::precondition_violated(full_message);
-		}
-		const size_type index = free_head;
-		free_head = content[index].next;
-		++real_size;
-		return index;
-	}
-	constexpr void release(size_type index) {
-		content[index].value = T{};
-		content[index].next = free_head;
-		free_head = index;
-		--real_size;
-	}
+  constexpr size_t behind(const_iterator where) const {
+    return this->next_[where.place > N ? 0 : where.place];
+  }
 };
 
-// equality: element-wise in list order, across capacities
-CTC_EXPORT template <typename T, size_t A, size_t B> constexpr bool operator==(const forward_list<T, A> & lhs, const forward_list<T, B> & rhs) {
-	if (lhs.size() != rhs.size()) {
-		return false;
-	}
-	auto left = lhs.begin();
-	auto right = rhs.begin();
-	for (; left != lhs.end(); ++left, ++right) {
-		if (!(*left == *right)) {
-			return false;
-		}
-	}
-	return true;
-}
+template <class T, class... More>
+forward_list(T, More...) -> forward_list<T, 1 + sizeof...(More)>;
 
 } // namespace ctc
 
 #endif
-#ifndef CTC__LIST__HPP
-#define CTC__LIST__HPP
+#ifndef CTC_LIST_HPP
+#define CTC_LIST_HPP
 
-
-#ifndef CTC_IN_A_MODULE
-#include <type_traits>
-#endif
-
-// A fixed-capacity constexpr doubly-linked list (std::list): nodes in
-// a plain array linked by INDICES, same design and same NTTP caveat as
-// forward_list.hpp - node placement depends on the operation history,
-// so only == is content-based; with_capacity()/shrunk<V>() rebuilds
-// canonically.
 
 namespace ctc {
 
-CTC_EXPORT template <typename T, size_t N> struct list {
-	static_assert(std::is_default_constructible_v<T>, "ctc::list<T, N> requires a default-constructible T");
+namespace detail {
+struct list_kind;
+template <class Self, class T, size_t N>
+using list_with_ends =
+    constructors<owned<linked<list_kind, Self, T, N, two_ways>, T>>;
+} // namespace detail
 
-	using value_type = T;
-	using size_type = size_t;
+/// std::list with room for N elements inside itself.
+///
+/// Two lists with the same elements are the same template argument if the same
+/// operations made them. ctc::shrunk() makes one that only depends on the
+/// elements.
+CTC_EXPORT template <class T, size_t N>
+struct list : detail::list_with_ends<list<T, N>, T, N> {
+  using base = detail::list_with_ends<list<T, N>, T, N>;
+  using base::base;
+  using typename base::const_iterator;
+  using typename base::iterator;
+  using base::operator=;
 
-	static constexpr size_type nil = static_cast<size_type>(-1);
+  list() = default;
+  /// From a list with another capacity.
+  template <size_t M, class = detail::when<(M != N)>>
+  constexpr explicit list(const list<T, M> &other)
+      : list(other.begin(), other.end()) {}
+  /// A copy with another capacity.
+  template <size_t M> constexpr list<T, M> with_capacity() const {
+    return {this->begin(), this->end()};
+  }
 
-	struct node {
-		T value{};
-		size_type prev{nil};
-		size_type next{nil};
-	};
+  constexpr T &back() { return this->item_(this->prev_[0]); }
+  constexpr const T &back() const { return this->item_(this->prev_[0]); }
+  template <class... Arguments>
+  constexpr T &emplace_back(Arguments &&...arguments) {
+    return this->item_(this->link_(0, static_cast<Arguments &&>(arguments)...));
+  }
+  constexpr void pop_back() { this->unlink_(this->prev_[0]); }
 
-	// vacated nodes are reset to T{} and threaded on the free list
-	// (through next)
-	node content[N ? N : 1]{};
-	size_type head{nil};
-	size_type tail{nil};
-	size_type free_head{0};
-	size_type real_size{0};
+  template <class... Arguments>
+  constexpr iterator emplace(const_iterator where, Arguments &&...arguments) {
+    return {this,
+            this->link_(where.place, static_cast<Arguments &&>(arguments)...)};
+  }
+  using base::insert;
+  constexpr iterator insert(const_iterator where, size_t count,
+                            const T &value) {
+    return {this, this->insert_(where.place, count, value)};
+  }
+  template <class It, class = detail::only_iterators<It>>
+  constexpr iterator insert(const_iterator where, It from, It upto) {
+    return {this, this->insert_(where.place, from, upto)};
+  }
+  template <class Range>
+  constexpr iterator insert_range(const_iterator where, Range &&range) {
+    return {this,
+            this->insert_range_(where.place, static_cast<Range &&>(range))};
+  }
+  using base::erase;
+  constexpr iterator erase(const_iterator from, const_iterator upto) {
+    while (from != upto) {
+      this->unlink_((from++).place);
+    }
+    return {this, upto.place};
+  }
 
-	constexpr list() noexcept {
-		for (size_type i{0}; i < N; ++i) {
-			content[i].next = i + 1 < N ? i + 1 : nil;
-		}
-		if (N == 0) {
-			free_head = nil;
-		}
-	}
-
-	struct const_iterator {
-		const list * container{nullptr};
-		size_type index{nil};
-
-		constexpr const T & operator*() const noexcept {
-			return container->content[index].value;
-		}
-		constexpr const T * operator->() const noexcept {
-			return &container->content[index].value;
-		}
-		constexpr const_iterator & operator++() noexcept {
-			index = container->content[index].next;
-			return *this;
-		}
-		constexpr const_iterator operator++(int) noexcept {
-			const_iterator before = *this;
-			++*this;
-			return before;
-		}
-		// --end() is the last element, like std
-		constexpr const_iterator & operator--() noexcept {
-			index = index == nil ? container->tail : container->content[index].prev;
-			return *this;
-		}
-		constexpr const_iterator operator--(int) noexcept {
-			const_iterator before = *this;
-			--*this;
-			return before;
-		}
-		friend constexpr bool operator==(const const_iterator &, const const_iterator &) noexcept = default;
-	};
-	struct iterator {
-		list * container{nullptr};
-		size_type index{nil};
-
-		constexpr T & operator*() const noexcept {
-			return container->content[index].value;
-		}
-		constexpr T * operator->() const noexcept {
-			return &container->content[index].value;
-		}
-		constexpr iterator & operator++() noexcept {
-			index = container->content[index].next;
-			return *this;
-		}
-		constexpr iterator operator++(int) noexcept {
-			iterator before = *this;
-			++*this;
-			return before;
-		}
-		constexpr iterator & operator--() noexcept {
-			index = index == nil ? container->tail : container->content[index].prev;
-			return *this;
-		}
-		constexpr iterator operator--(int) noexcept {
-			iterator before = *this;
-			--*this;
-			return before;
-		}
-		constexpr operator const_iterator() const noexcept {
-			return {container, index};
-		}
-		friend constexpr bool operator==(const iterator &, const iterator &) noexcept = default;
-	};
-
-	// observers
-	constexpr size_type size() const noexcept {
-		return real_size;
-	}
-	static constexpr size_type capacity() noexcept {
-		return N;
-	}
-	static constexpr size_type max_size() noexcept {
-		return N;
-	}
-	constexpr bool empty() const noexcept {
-		return real_size == 0;
-	}
-	constexpr bool full() const noexcept {
-		return real_size == N;
-	}
-
-	constexpr iterator begin() noexcept {
-		return {this, head};
-	}
-	constexpr const_iterator begin() const noexcept {
-		return {this, head};
-	}
-	constexpr iterator end() noexcept {
-		return {this, nil};
-	}
-	constexpr const_iterator end() const noexcept {
-		return {this, nil};
-	}
-
-	constexpr T & front() noexcept {
-		if (real_size == 0) {
-			detail::precondition_violated("ctc::list: front() on an empty list");
-		}
-		return content[head].value;
-	}
-	constexpr const T & front() const noexcept {
-		if (real_size == 0) {
-			detail::precondition_violated("ctc::list: front() on an empty list");
-		}
-		return content[head].value;
-	}
-	constexpr T & back() noexcept {
-		if (real_size == 0) {
-			detail::precondition_violated("ctc::list: back() on an empty list");
-		}
-		return content[tail].value;
-	}
-	constexpr const T & back() const noexcept {
-		if (real_size == 0) {
-			detail::precondition_violated("ctc::list: back() on an empty list");
-		}
-		return content[tail].value;
-	}
-
-	// mutation
-	constexpr void push_front(const T & value) {
-		insert(begin(), value);
-	}
-	constexpr void push_back(const T & value) {
-		insert(end(), value);
-	}
-	constexpr void pop_front() {
-		if (real_size == 0) {
-			detail::precondition_violated("ctc::list: pop_front on an empty list");
-		}
-		erase(begin());
-	}
-	constexpr void pop_back() {
-		if (real_size == 0) {
-			detail::precondition_violated("ctc::list: pop_back on an empty list");
-		}
-		erase({this, tail});
-	}
-	// inserts before `position` (std::list semantics); returns an
-	// iterator to the new element
-	constexpr iterator insert(const_iterator position, const T & value) {
-		if (free_head == nil) {
-			detail::precondition_violated("ctc::list: insertion into a full list");
-		}
-		const size_type index = free_head;
-		free_head = content[index].next;
-		++real_size;
-		content[index].value = value;
-		const size_type after = position.index;
-		const size_type before = after == nil ? tail : content[after].prev;
-		content[index].prev = before;
-		content[index].next = after;
-		if (before == nil) {
-			head = index;
-		} else {
-			content[before].next = index;
-		}
-		if (after == nil) {
-			tail = index;
-		} else {
-			content[after].prev = index;
-		}
-		return {this, index};
-	}
-	// erases `position`; returns an iterator to the element after it
-	constexpr iterator erase(const_iterator position) {
-		if (position.index == nil) {
-			detail::precondition_violated("ctc::list: erase(end())");
-		}
-		const size_type index = position.index;
-		const size_type before = content[index].prev;
-		const size_type after = content[index].next;
-		if (before == nil) {
-			head = after;
-		} else {
-			content[before].next = after;
-		}
-		if (after == nil) {
-			tail = before;
-		} else {
-			content[after].prev = before;
-		}
-		content[index].value = T{};
-		content[index].prev = nil;
-		content[index].next = free_head;
-		free_head = index;
-		--real_size;
-		return {this, after};
-	}
-	constexpr void clear() {
-		while (real_size != 0) {
-			pop_front();
-		}
-	}
-
-	// a compact, canonically-laid-out copy (this is also how a list
-	// becomes NTTP-identity-safe)
-	template <size_t M> constexpr list<T, M> with_capacity() const {
-		if (real_size > M) {
-			detail::precondition_violated("ctc::list: content does not fit the new capacity");
-		}
-		list<T, M> result;
-		for (size_type i{head}; i != nil; i = content[i].next) {
-			result.push_back(content[i].value);
-		}
-		return result;
-	}
+  /// Moves elements from another list to a place in this one. Elements live
+  /// inside their list, so iterators only follow them when both lists are the
+  /// same one.
+  constexpr void splice(const_iterator where, list &other) {
+    splice(where, other, other.begin(), other.end());
+  }
+  constexpr void splice(const_iterator where, list &&other) {
+    splice(where, other);
+  }
+  constexpr void splice(const_iterator where, list &other, const_iterator one) {
+    const_iterator next = one;
+    splice(where, other, one, ++next);
+  }
+  constexpr void splice(const_iterator where, list &&other,
+                        const_iterator one) {
+    splice(where, other, one);
+  }
+  constexpr void splice(const_iterator where, list &other, const_iterator from,
+                        const_iterator upto) {
+    this->splice_(where.place, other, from.place, upto.place);
+  }
+  constexpr void splice(const_iterator where, list &&other, const_iterator from,
+                        const_iterator upto) {
+    splice(where, other, from, upto);
+  }
 };
 
-// equality: element-wise in list order, across capacities
-CTC_EXPORT template <typename T, size_t A, size_t B> constexpr bool operator==(const list<T, A> & lhs, const list<T, B> & rhs) {
-	if (lhs.size() != rhs.size()) {
-		return false;
-	}
-	auto left = lhs.begin();
-	auto right = rhs.begin();
-	for (; left != lhs.end(); ++left, ++right) {
-		if (!(*left == *right)) {
-			return false;
-		}
-	}
-	return true;
-}
+template <class T, class... More>
+list(T, More...) -> list<T, 1 + sizeof...(More)>;
 
 } // namespace ctc
 
