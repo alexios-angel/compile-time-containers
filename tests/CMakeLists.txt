@@ -47,6 +47,15 @@ if(CTC_MODULE)
   add_program(module module/import.cpp)
 endif()
 
+# All containers without a header of std. The compiler isn't told where those
+# are, and would find none.
+if(NOT MSVC)
+  add_program(without-std without-std/main.cpp)
+  target_compile_definitions(without-std PRIVATE CTC_STD_HEADER="std.hpp")
+  target_include_directories(without-std PRIVATE without-std)
+  target_compile_options(without-std PRIVATE -nostdinc++)
+endif()
+
 # One program with files of both standards.
 if(CMAKE_CXX_STANDARD EQUAL 20 AND NOT MSVC)
   foreach(standard 17 20)

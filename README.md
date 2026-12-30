@@ -641,7 +641,8 @@ comparable     == != < > <= >= <=>, from the elements
   front.
 - **All that comes from outside is in [base.hpp](include/ctc/base.hpp):** `std::initializer_list`, `std::byte`, a few
   tags in C++17, and builtins that GCC, clang and MSVC share. Define `CTC_STD_HEADER` as the name of another header,
-  and ctc takes them from there and works without a standard library.
+  such as [this small one](tests/without-std/std.hpp), and ctc takes them from there and works without a standard
+  library.
 
 ### Add a container
 
