@@ -107,6 +107,21 @@ template <class Set> constexpr bool has_buckets() {
 }
 CHECK(has_buckets<int_set<5>>() && has_buckets<int_set<50>>());
 
+/// How many of 60 numbers are in the fullest bucket. They lie Step apart.
+template <int Step> constexpr std::size_t fullest_bucket() {
+  int_set<100> s;
+  for (int i = 0; i < 60; ++i) {
+    s.insert(i * Step);
+  }
+  std::size_t most = 0;
+  for (std::size_t i = 0; i < s.bucket_count(); ++i) {
+    most = s.bucket_size(i) > most ? s.bucket_size(i) : most;
+  }
+  return most;
+}
+CHECK(fullest_bucket<1>() == 1 && fullest_bucket<2>() == 1 &&
+      fullest_bucket<4096>() == 1 && fullest_bucket<-1>() == 1);
+
 template <class A, class = void> inline constexpr bool has_order = false;
 template <class A>
 inline constexpr bool
