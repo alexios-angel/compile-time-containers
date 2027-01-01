@@ -1,5 +1,8 @@
 <h1 align="center">
-  <img src=".github/banner.svg" width="100%" alt="ctc: containers for C++, loaded while your program compiles">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset=".github/banner.png">
+    <img src=".github/banner.gif" width="100%" alt="ctc: containers for C++. The compiler fills them, and your program starts with them full. A crane named compiler loads a ship named constexpr with vector, map, string and more. Then it sets a flag, main(), and leaves the harbor.">
+  </picture>
 </h1>
 
 **`vector`, `map`, `string` and the rest of the family. The compiler fills them, and your program starts with them full.**
