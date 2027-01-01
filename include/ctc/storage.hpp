@@ -373,7 +373,7 @@ constexpr void slide(T (&all)[M], size_t to, size_t from, size_t many) {
   }
   if (to < from) {
     slide_down(all, to, from, many);
-  } else {
+  } else if (from < to) {
     slide_up(all, to, from, many);
   }
 }
