@@ -601,7 +601,7 @@ ctc is a folder of headers, and has no dependencies.
 
   ```cmake
   include(FetchContent)
-  FetchContent_Declare(ctc GIT_REPOSITORY https://github.com/alexios-angel/compile-time-containers GIT_TAG v0.3.0)
+  FetchContent_Declare(ctc GIT_REPOSITORY https://github.com/alexios-angel/compile-time-containers GIT_TAG v0.3.1)
   FetchContent_MakeAvailable(ctc)
   target_link_libraries(your_program PRIVATE ctc::ctc)
   ```

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.14...4.3)
 project(
   ctc
-  VERSION 0.3.0
+  VERSION 0.3.1
   DESCRIPTION "Containers like those of the standard library, for values that the compiler works out"
   HOMEPAGE_URL "https://github.com/alexios-angel/compile-time-containers"
   LANGUAGES CXX)
